@@ -45,6 +45,32 @@ export const CategorySchema = z.object({
   name: NameSchema,
 });
 
+/** Filters read from the URL on /transactions. Bad values are dropped. */
+export const FiltersSchema = z.object({
+  q: z.string().trim().max(100).optional().catch(undefined),
+  type: z.enum(["income", "expense", "transfer"]).optional().catch(undefined),
+  account: z.uuid().optional().catch(undefined),
+  category: z.uuid().optional().catch(undefined),
+  from: z.iso.date().optional().catch(undefined),
+  to: z.iso.date().optional().catch(undefined),
+  page: z.coerce.number().int().min(1).optional().catch(undefined),
+});
+
+export type Filters = z.infer<typeof FiltersSchema>;
+
+/** Turns Next.js searchParams (string | string[]) into plain strings. */
+export function parseFilters(
+  params: Record<string, string | string[] | undefined>,
+): Filters {
+  const flat = Object.fromEntries(
+    Object.entries(params).map(([k, v]) => [
+      k,
+      (Array.isArray(v) ? v[0] : v) || undefined,
+    ]),
+  );
+  return FiltersSchema.parse(flat);
+}
+
 export type FieldErrors = Record<string, string[] | undefined>;
 export type FormState = {
   ok?: boolean;

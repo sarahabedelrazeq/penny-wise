@@ -2,7 +2,20 @@ import "server-only";
 
 import { cache } from "react";
 import { redirect } from "next/navigation";
-import { and, asc, count, desc, eq, inArray, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  ilike,
+  inArray,
+  lte,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { auth } from "@/auth";
 import { db } from "@/db";
 import {
@@ -11,7 +24,9 @@ import {
   transactions,
   type CategoryType,
 } from "@/db/schema";
-import type { TransactionInput } from "./schemas";
+import type { Filters, TransactionInput } from "./schemas";
+
+export const PAGE_SIZE = 20;
 
 /** An error whose message is safe to show the user. */
 export class UserError extends Error {}
@@ -138,9 +153,30 @@ export async function deleteCategory(id: string) {
 // Transactions
 // ---------------------------------------------------------------------------
 
-export async function getTransactions() {
+function filterConditions(userId: string, f: Filters): SQL[] {
+  const where: SQL[] = [eq(transactions.userId, userId)];
+  if (f.type) where.push(eq(transactions.type, f.type));
+  if (f.account) where.push(eq(transactions.accountId, f.account));
+  if (f.category) where.push(eq(transactions.categoryId, f.category));
+  if (f.from) where.push(gte(transactions.occurredOn, f.from));
+  if (f.to) where.push(lte(transactions.occurredOn, f.to));
+  if (f.q) {
+    const pattern = `%${f.q.replace(/[\\%_]/g, "\\$&")}%`;
+    where.push(
+      or(
+        ilike(transactions.description, pattern),
+        ilike(transactions.note, pattern),
+        ilike(categories.name, pattern),
+      )!,
+    );
+  }
+  return where;
+}
+
+export async function getTransactionsPage(filters: Filters) {
   const { userId } = await verifySession();
-  const where = eq(transactions.userId, userId);
+  const where = and(...filterConditions(userId, filters));
+  const page = filters.page ?? 1;
 
   const rowsQuery = db
     .select({
@@ -157,18 +193,30 @@ export async function getTransactions() {
     .innerJoin(financialAccounts, eq(financialAccounts.id, transactions.accountId))
     .leftJoin(categories, eq(categories.id, transactions.categoryId))
     .where(where)
-    .orderBy(desc(transactions.occurredOn), desc(transactions.createdAt));
+    .orderBy(desc(transactions.occurredOn), desc(transactions.createdAt))
+    .limit(PAGE_SIZE)
+    .offset((page - 1) * PAGE_SIZE);
 
+  // Totals for everything matching the filters (all pages).
   const summaryQuery = db
     .select({
+      total: count(),
       income: sql<number>`coalesce(sum(${transactions.amountCents}) filter (where ${transactions.type} = 'income'), 0)`.mapWith(Number),
       expense: sql<number>`coalesce(sum(${transactions.amountCents}) filter (where ${transactions.type} = 'expense'), 0)`.mapWith(Number),
     })
     .from(transactions)
+    .leftJoin(categories, eq(categories.id, transactions.categoryId))
     .where(where);
 
   const [rows, [summary]] = await Promise.all([rowsQuery, summaryQuery]);
-  return { rows, income: summary.income, expense: summary.expense };
+  return {
+    rows,
+    page,
+    pageCount: Math.max(1, Math.ceil(summary.total / PAGE_SIZE)),
+    total: summary.total,
+    income: summary.income,
+    expense: summary.expense,
+  };
 }
 
 export async function getTransaction(id: string) {

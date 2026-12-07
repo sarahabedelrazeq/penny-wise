@@ -1,13 +1,27 @@
 import type { Metadata } from "next";
+import Form from "next/form";
 import Link from "next/link";
 import { Suspense } from "react";
-import { cardClass, primaryButton } from "@/app/components/ui";
-import { getTransactions } from "@/app/lib/dal";
+import {
+  cardClass,
+  inputClass,
+  labelClass,
+  primaryButton,
+  secondaryButton,
+} from "@/app/components/ui";
+import {
+  getAccounts,
+  getCategories,
+  getTransactionsPage,
+} from "@/app/lib/dal";
 import { formatMoney } from "@/app/lib/format";
+import { parseFilters, type Filters } from "@/app/lib/schemas";
 
 export const metadata: Metadata = { title: "Transactions · Penny Wise" };
 
-export default function TransactionsPage() {
+export default function TransactionsPage({
+  searchParams,
+}: PageProps<"/transactions">) {
   return (
     <main className="flex flex-col gap-6">
       <div className="flex items-center justify-between gap-3">
@@ -17,34 +31,61 @@ export default function TransactionsPage() {
         </Link>
       </div>
       <Suspense fallback={<p className="text-zinc-500">Loading your money…</p>}>
-        <TransactionsView />
+        <TransactionsView searchParams={searchParams} />
       </Suspense>
     </main>
   );
 }
 
-async function TransactionsView() {
-  const { rows, income, expense } = await getTransactions();
+async function TransactionsView({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const filters = parseFilters(await searchParams);
+  const [result, accounts, categories] = await Promise.all([
+    getTransactionsPage(filters),
+    getAccounts(),
+    getCategories(),
+  ]);
+  const isFiltered = Object.entries(filters).some(
+    ([k, v]) => k !== "page" && v,
+  );
 
   return (
     <>
       <section className="grid grid-cols-3 gap-3">
-        <Stat label="Income" value={formatMoney(income)} tone="text-green-600" />
-        <Stat label="Expenses" value={formatMoney(expense)} tone="text-red-600" />
-        <Stat label="Net" value={formatMoney(income - expense)} />
+        <Stat label="Income" value={formatMoney(result.income)} tone="text-green-600" />
+        <Stat label="Expenses" value={formatMoney(result.expense)} tone="text-red-600" />
+        <Stat label="Net" value={formatMoney(result.income - result.expense)} />
       </section>
+      <p className="-mt-3 text-sm text-zinc-500">
+        {isFiltered ? "Totals for the filtered results." : "Totals for all time."}
+      </p>
 
-      {rows.length === 0 ? (
-        <p className="text-zinc-500">No transactions yet. Add your first one!</p>
-      ) : (
-        <ul className={`${cardClass} divide-y divide-zinc-200 dark:divide-zinc-800`}>
-          {rows.map((t) => (
-            <li key={t.id}>
-              <Link
-                href={`/transactions/${t.id}/edit`}
-                className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50 dark:hover:bg-zinc-900"
-              >
-                <div className="min-w-0 flex-1">
+      <FiltersForm
+        filters={filters}
+        accounts={accounts}
+        categories={categories}
+        isFiltered={isFiltered}
+      />
+
+      <section className="flex flex-col gap-3">
+        {result.rows.length === 0 ? (
+          <p className="text-zinc-500">
+            {isFiltered
+              ? "No transactions match these filters."
+              : "No transactions yet. Add your first one!"}
+          </p>
+        ) : (
+          <ul className={`${cardClass} divide-y divide-zinc-200 dark:divide-zinc-800`}>
+            {result.rows.map((t) => (
+              <li key={t.id}>
+                <Link
+                  href={`/transactions/${t.id}/edit`}
+                  className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50 dark:hover:bg-zinc-900"
+                >
+                  <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">
                       {t.description || (t.categoryName ?? "Uncategorized")}
                     </p>
@@ -55,11 +96,18 @@ async function TransactionsView() {
                     </p>
                   </div>
                   <Amount type={t.type} cents={t.amountCents} />
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+        <Pagination
+          filters={filters}
+          page={result.page}
+          pageCount={result.pageCount}
+          total={result.total}
+        />
+      </section>
     </>
   );
 }
@@ -71,6 +119,158 @@ function Amount({ type, cents }: { type: string; cents: number }) {
       {income ? "+" : "−"}
       {formatMoney(cents)}
     </span>
+  );
+}
+
+function FiltersForm({
+  filters,
+  accounts,
+  categories,
+  isFiltered,
+}: {
+  filters: Filters;
+  accounts: { id: string; name: string }[];
+  categories: { id: string; name: string; type: string }[];
+  isFiltered: boolean;
+}) {
+  return (
+    // `key` resets the inputs when the URL changes (e.g. after "Clear").
+    <Form
+      key={JSON.stringify(filters)}
+      action="/transactions"
+      className={`${cardClass} grid gap-3 p-4 sm:grid-cols-3`}
+    >
+      <div className="sm:col-span-3">
+        <label htmlFor="q" className={labelClass}>
+          Search
+        </label>
+        <input
+          id="q"
+          name="q"
+          type="search"
+          placeholder="Description, note or category"
+          defaultValue={filters.q}
+          className={inputClass}
+        />
+      </div>
+      <div>
+        <label htmlFor="f-type" className={labelClass}>
+          Type
+        </label>
+        <select id="f-type" name="type" defaultValue={filters.type ?? ""} className={inputClass}>
+          <option value="">All</option>
+          <option value="income">Income</option>
+          <option value="expense">Expense</option>
+        </select>
+      </div>
+      <div>
+        <label htmlFor="f-account" className={labelClass}>
+          Account
+        </label>
+        <select id="f-account" name="account" defaultValue={filters.account ?? ""} className={inputClass}>
+          <option value="">All</option>
+          {accounts.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label htmlFor="f-category" className={labelClass}>
+          Category
+        </label>
+        <select id="f-category" name="category" defaultValue={filters.category ?? ""} className={inputClass}>
+          <option value="">All</option>
+          <optgroup label="Expense">
+            {categories.filter((c) => c.type === "expense").map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Income">
+            {categories.filter((c) => c.type === "income").map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+      </div>
+      <div>
+        <label htmlFor="from" className={labelClass}>
+          From
+        </label>
+        <input id="from" name="from" type="date" defaultValue={filters.from} className={inputClass} />
+      </div>
+      <div>
+        <label htmlFor="to" className={labelClass}>
+          To
+        </label>
+        <input id="to" name="to" type="date" defaultValue={filters.to} className={inputClass} />
+      </div>
+      <div className="flex items-end gap-2">
+        <button type="submit" className={primaryButton}>
+          Apply
+        </button>
+        {isFiltered && (
+          <Link href="/transactions" className={secondaryButton}>
+            Clear
+          </Link>
+        )}
+      </div>
+    </Form>
+  );
+}
+
+function pageHref(filters: Filters, page: number) {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(filters)) {
+    if (k !== "page" && v) params.set(k, String(v));
+  }
+  if (page > 1) params.set("page", String(page));
+  const qs = params.toString();
+  return qs ? `/transactions?${qs}` : "/transactions";
+}
+
+function Pagination({
+  filters,
+  page,
+  pageCount,
+  total,
+}: {
+  filters: Filters;
+  page: number;
+  pageCount: number;
+  total: number;
+}) {
+  if (total === 0) return null;
+  const linkClass = "rounded-lg border border-zinc-300 px-3 py-1.5 text-sm dark:border-zinc-700";
+  const disabledClass = `${linkClass} pointer-events-none opacity-40`;
+
+  return (
+    <nav aria-label="Pagination" className="flex items-center justify-between gap-3">
+      <p className="text-sm text-zinc-500">
+        Page {page} of {pageCount} · {total} transaction{total === 1 ? "" : "s"}
+      </p>
+      <div className="flex gap-2">
+        {page > 1 ? (
+          <Link href={pageHref(filters, page - 1)} className={linkClass}>
+            ← Previous
+          </Link>
+        ) : (
+          <span aria-disabled className={disabledClass}>← Previous</span>
+        )}
+        {page < pageCount ? (
+          <Link href={pageHref(filters, page + 1)} className={linkClass}>
+            Next →
+          </Link>
+        ) : (
+          <span aria-disabled className={disabledClass}>Next →</span>
+        )}
+      </div>
+    </nav>
   );
 }
 
