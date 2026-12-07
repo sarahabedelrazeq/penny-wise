@@ -2,15 +2,195 @@ import "server-only";
 
 import { cache } from "react";
 import { redirect } from "next/navigation";
+import { and, asc, count, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { auth } from "@/auth";
+import { db } from "@/db";
+import { categories, financialAccounts, transactions } from "@/db/schema";
+import type { TransactionInput } from "./schemas";
 
-/**
- * Returns the signed-in user's id, or redirects to /login.
- * Every data function calls this and filters by `userId`, so a user can
- * only ever read or change their own rows.
- */
+/** An error whose message is safe to show the user. */
+export class UserError extends Error {}
+
+/** Returns the signed-in user's id, or redirects to /login. */
 export const verifySession = cache(async () => {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
   return { userId: session.user.id, user: session.user };
 });
+
+function isUniqueViolation(e: unknown) {
+  const err = e as { code?: string; cause?: { code?: string } };
+  return err?.code === "23505" || err?.cause?.code === "23505";
+}
+
+// ---------------------------------------------------------------------------
+// Accounts
+// ---------------------------------------------------------------------------
+
+export const getAccounts = cache(async () => {
+  const { userId } = await verifySession();
+  return db
+    .select({ id: financialAccounts.id, name: financialAccounts.name })
+    .from(financialAccounts)
+    .where(eq(financialAccounts.userId, userId))
+    .orderBy(asc(financialAccounts.name));
+});
+
+/** Balance per account. Income adds, expense subtracts. */
+export async function getAccountsWithBalances() {
+  const { userId } = await verifySession();
+  const t = transactions;
+  const a = financialAccounts;
+  return db
+    .select({
+      id: a.id,
+      name: a.name,
+      balanceCents: sql<number>`coalesce(sum(
+        case
+          when ${t.accountId} = ${a.id} and ${t.type} = 'income' then ${t.amountCents}
+          when ${t.accountId} = ${a.id} then -${t.amountCents}
+        end), 0)`.mapWith(Number),
+      transactionCount: count(t.id),
+    })
+    .from(a)
+    .leftJoin(t, eq(t.accountId, a.id))
+    .where(eq(a.userId, userId))
+    .groupBy(a.id)
+    .orderBy(asc(a.name));
+}
+
+export async function createAccount(name: string) {
+  const { userId } = await verifySession();
+  try {
+    await db.insert(financialAccounts).values({ userId, name });
+  } catch (e) {
+    if (isUniqueViolation(e)) throw new UserError(`You already have “${name}”`);
+    throw e;
+  }
+}
+
+export async function deleteAccount(id: string) {
+  const { userId } = await verifySession();
+  const [{ used }] = await db
+    .select({ used: count() })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.userId, userId),
+        eq(transactions.accountId, id),
+      ),
+    );
+  if (used > 0) {
+    throw new UserError(
+      "This account has transactions. Delete or move them first.",
+    );
+  }
+  await db
+    .delete(financialAccounts)
+    .where(
+      and(eq(financialAccounts.id, id), eq(financialAccounts.userId, userId)),
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Categories
+// ---------------------------------------------------------------------------
+
+export const getCategories = cache(async () => {
+  const { userId } = await verifySession();
+  return db
+    .select({
+      id: categories.id,
+      name: categories.name,
+      type: categories.type,
+    })
+    .from(categories)
+    .where(eq(categories.userId, userId))
+    .orderBy(asc(categories.type), asc(categories.name));
+});
+
+// ---------------------------------------------------------------------------
+// Transactions
+// ---------------------------------------------------------------------------
+
+export async function getTransactions() {
+  const { userId } = await verifySession();
+  const where = eq(transactions.userId, userId);
+
+  const rowsQuery = db
+    .select({
+      id: transactions.id,
+      type: transactions.type,
+      amountCents: transactions.amountCents,
+      occurredOn: transactions.occurredOn,
+      description: transactions.description,
+      note: transactions.note,
+      accountName: financialAccounts.name,
+      categoryName: categories.name,
+    })
+    .from(transactions)
+    .innerJoin(financialAccounts, eq(financialAccounts.id, transactions.accountId))
+    .leftJoin(categories, eq(categories.id, transactions.categoryId))
+    .where(where)
+    .orderBy(desc(transactions.occurredOn), desc(transactions.createdAt));
+
+  const summaryQuery = db
+    .select({
+      income: sql<number>`coalesce(sum(${transactions.amountCents}) filter (where ${transactions.type} = 'income'), 0)`.mapWith(Number),
+      expense: sql<number>`coalesce(sum(${transactions.amountCents}) filter (where ${transactions.type} = 'expense'), 0)`.mapWith(Number),
+    })
+    .from(transactions)
+    .where(where);
+
+  const [rows, [summary]] = await Promise.all([rowsQuery, summaryQuery]);
+  return { rows, income: summary.income, expense: summary.expense };
+}
+
+/** Make sure the account and category the transaction points to are the user's. */
+async function assertOwnedRefs(userId: string, input: TransactionInput) {
+  const accountIds = [input.accountId];
+
+  const owned = await db
+    .select({ id: financialAccounts.id })
+    .from(financialAccounts)
+    .where(
+      and(
+        eq(financialAccounts.userId, userId),
+        inArray(financialAccounts.id, accountIds),
+      ),
+    );
+  if (owned.length !== new Set(accountIds).size) {
+    throw new UserError("That account doesn’t exist anymore.");
+  }
+
+  if (input.categoryId) {
+    const [cat] = await db
+      .select({ type: categories.type })
+      .from(categories)
+      .where(
+        and(eq(categories.id, input.categoryId), eq(categories.userId, userId)),
+      );
+    if (!cat) throw new UserError("That category doesn’t exist anymore.");
+    if (cat.type !== input.type) {
+      throw new UserError(`Pick a ${input.type} category.`);
+    }
+  }
+}
+
+function toRow(input: TransactionInput) {
+  return {
+    type: input.type,
+    amountCents: input.amount,
+    accountId: input.accountId,
+    categoryId: input.categoryId,
+    occurredOn: input.occurredOn,
+    description: input.description,
+    note: input.note,
+  };
+}
+
+export async function createTransaction(input: TransactionInput) {
+  const { userId } = await verifySession();
+  await assertOwnedRefs(userId, input);
+  await db.insert(transactions).values({ ...toRow(input), userId });
+}
