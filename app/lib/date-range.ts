@@ -157,6 +157,13 @@ export function resolveRange(
   return { key, from, to, ...previousPeriod(from, to), ...trendWindow(from, to) };
 }
 
+/** ["2026-07", …, "2026-12"] for the months from `trendFrom` to `trendTo`. */
+export function monthsInWindow(trendFrom: ISODate, trendTo: ISODate) {
+  const months: string[] = [];
+  for (let m = trendFrom; m <= trendTo; m = addMonths(m, 1)) months.push(m.slice(0, 7));
+  return months;
+}
+
 // --- labels ------------------------------------------------------------------
 
 const dayFmt = new Intl.DateTimeFormat("en-US", {

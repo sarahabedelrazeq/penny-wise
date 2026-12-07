@@ -1,7 +1,7 @@
-import { and, desc, eq, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
 import type { db as appDb } from "@/db";
 import { categories, financialAccounts, transactions } from "@/db/schema";
-import type { DateRange } from "./date-range";
+import { monthsInWindow, type DateRange } from "./date-range";
 
 /** Any Drizzle Postgres database (Neon in the app, PGlite in tests). */
 type DB = Pick<typeof appDb, "select">;
@@ -60,4 +60,34 @@ export async function queryRecentTransactions(db: DB, userId: string, limit = 5)
     .where(eq(t.userId, userId))
     .orderBy(desc(t.occurredOn), desc(t.createdAt))
     .limit(limit);
+}
+
+/**
+ * Income and expense per month for the chart window. Postgres groups by
+ * month; months with no activity are filled in with zeros here.
+ */
+export async function queryMonthlyTotals(db: DB, userId: string, range: DateRange) {
+  const month = sql<string>`to_char(date_trunc('month', ${t.occurredOn}), 'YYYY-MM')`;
+  const rows = await db
+    .select({
+      month,
+      income: cents(sql`sum(${t.amountCents}) filter (where ${t.type} = 'income')`),
+      expense: cents(sql`sum(${t.amountCents}) filter (where ${t.type} = 'expense')`),
+    })
+    .from(t)
+    .where(
+      and(
+        eq(t.userId, userId),
+        gte(t.occurredOn, range.trendFrom),
+        sql`${t.occurredOn} < ${range.trendTo}::date + interval '1 month'`,
+      ),
+    )
+    .groupBy(month);
+
+  const byMonth = new Map(rows.map((r) => [r.month, r]));
+  return monthsInWindow(range.trendFrom, range.trendTo).map((m) => ({
+    month: m,
+    income: byMonth.get(m)?.income ?? 0,
+    expense: byMonth.get(m)?.expense ?? 0,
+  }));
 }

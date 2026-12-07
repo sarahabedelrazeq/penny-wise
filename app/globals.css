@@ -24,3 +24,23 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* Chart colors. Income and expense keep the same color in every chart.
+   Validated for color-blind separation against #ffffff and #0a0a0a. */
+:root {
+  --viz-income: #257de0;
+  --viz-expense: #f47230;
+  --viz-grid: #e5e5e5;
+  --viz-axis: #666666;
+  --viz-cursor: rgb(0 0 0 / 0.04);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --viz-income: #338ced;
+    --viz-expense: #e76624;
+    --viz-grid: #262626;
+    --viz-axis: #9c9c9c;
+    --viz-cursor: rgb(255 255 255 / 0.06);
+  }
+}

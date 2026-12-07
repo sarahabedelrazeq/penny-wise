@@ -2,10 +2,22 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import ChartCard, { DataTable } from "@/app/components/charts/chart-card";
+import IncomeExpenseChart from "@/app/components/charts/income-expense-chart";
+import SpendingTrendChart from "@/app/components/charts/spending-trend-chart";
 import RangePicker from "@/app/components/range-picker";
 import { cardClass } from "@/app/components/ui";
-import { getOverview, getRecentTransactions } from "@/app/lib/analytics";
-import { formatDay, formatRange, resolveRange } from "@/app/lib/date-range";
+import {
+  getMonthlyTotals,
+  getOverview,
+  getRecentTransactions,
+} from "@/app/lib/analytics";
+import {
+  formatDay,
+  formatMonth,
+  formatRange,
+  resolveRange,
+} from "@/app/lib/date-range";
 import { formatMoney } from "@/app/lib/format";
 
 export const metadata: Metadata = { title: "Dashboard · Penny Wise" };
@@ -33,8 +45,9 @@ async function Dashboard({
   const today = new Date().toISOString().slice(0, 10);
   const range = resolveRange(params, today);
 
-  const [overview, recent] = await Promise.all([
+  const [overview, monthly, recent] = await Promise.all([
     getOverview(range),
+    getMonthlyTotals(range),
     getRecentTransactions(),
   ]);
   const period = formatRange(range.from, range.to);
@@ -63,8 +76,62 @@ async function Dashboard({
         />
       </section>
 
+      <MonthlyCharts monthly={monthly} />
+
       <RecentTransactions rows={recent} />
     </>
+  );
+}
+
+function MonthlyCharts({
+  monthly,
+}: {
+  monthly: Awaited<ReturnType<typeof getMonthlyTotals>>;
+}) {
+  const window = `${formatMonth(monthly[0].month, true)} – ${formatMonth(monthly.at(-1)!.month, true)}`;
+  const hasData = monthly.some((m) => m.income > 0 || m.expense > 0);
+  const average = Math.round(
+    monthly.reduce((sum, m) => sum + m.expense, 0) / monthly.length,
+  );
+  const empty = <p className="py-16 text-center text-zinc-500">No income or expenses in these months yet.</p>;
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <ChartCard
+        title="Income vs expenses"
+        subtitle={window}
+        legend={[
+          { label: "Income", color: "var(--viz-income)" },
+          { label: "Expenses", color: "var(--viz-expense)" },
+        ]}
+        table={
+          <DataTable
+            head={["Month", "Income", "Expenses", "Net"]}
+            rows={monthly.map((m) => [
+              formatMonth(m.month, true),
+              formatMoney(m.income),
+              formatMoney(m.expense),
+              formatMoney(m.income - m.expense),
+            ])}
+          />
+        }
+      >
+        {hasData ? <IncomeExpenseChart data={monthly} /> : empty}
+      </ChartCard>
+
+      <ChartCard
+        title="Monthly spending"
+        subtitle={`${window} · dashed line is the average (${formatMoney(average)})`}
+        table={
+          <DataTable
+            head={["Month", "Spent"]}
+            rows={monthly.map((m) => [formatMonth(m.month, true), formatMoney(m.expense)])}
+          />
+        }
+      >
+        {hasData ? <SpendingTrendChart data={monthly} average={average} /> : empty}
+      </ChartCard>
+    </div>
   );
 }
 

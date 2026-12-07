@@ -2,6 +2,7 @@ import "server-only";
 
 import { db } from "@/db";
 import {
+  queryMonthlyTotals,
   queryOverview,
   queryRecentTransactions,
 } from "./analytics-queries";
@@ -18,4 +19,9 @@ export async function getOverview(range: DateRange) {
 export async function getRecentTransactions(limit = 5) {
   const { userId } = await verifySession();
   return queryRecentTransactions(db, userId, limit);
+}
+
+export async function getMonthlyTotals(range: DateRange) {
+  const { userId } = await verifySession();
+  return queryMonthlyTotals(db, userId, range);
 }
