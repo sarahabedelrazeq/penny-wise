@@ -171,6 +171,15 @@ export async function getTransactions() {
   return { rows, income: summary.income, expense: summary.expense };
 }
 
+export async function getTransaction(id: string) {
+  const { userId } = await verifySession();
+  const [row] = await db
+    .select()
+    .from(transactions)
+    .where(and(eq(transactions.id, id), eq(transactions.userId, userId)));
+  return row ?? null;
+}
+
 /** Make sure the account and category the transaction points to are the user's. */
 async function assertOwnedRefs(userId: string, input: TransactionInput) {
   const accountIds = [input.accountId];
@@ -218,4 +227,22 @@ export async function createTransaction(input: TransactionInput) {
   const { userId } = await verifySession();
   await assertOwnedRefs(userId, input);
   await db.insert(transactions).values({ ...toRow(input), userId });
+}
+
+export async function updateTransaction(id: string, input: TransactionInput) {
+  const { userId } = await verifySession();
+  await assertOwnedRefs(userId, input);
+  const updated = await db
+    .update(transactions)
+    .set(toRow(input))
+    .where(and(eq(transactions.id, id), eq(transactions.userId, userId)))
+    .returning({ id: transactions.id });
+  if (updated.length === 0) throw new UserError("Transaction not found.");
+}
+
+export async function deleteTransaction(id: string) {
+  const { userId } = await verifySession();
+  await db
+    .delete(transactions)
+    .where(and(eq(transactions.id, id), eq(transactions.userId, userId)));
 }

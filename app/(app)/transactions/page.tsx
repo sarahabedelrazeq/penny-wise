@@ -39,18 +39,23 @@ async function TransactionsView() {
       ) : (
         <ul className={`${cardClass} divide-y divide-zinc-200 dark:divide-zinc-800`}>
           {rows.map((t) => (
-            <li key={t.id} className="flex items-center gap-3 px-4 py-3">
+            <li key={t.id}>
+              <Link
+                href={`/transactions/${t.id}/edit`}
+                className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50 dark:hover:bg-zinc-900"
+              >
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium">
-                    {t.description || (t.categoryName ?? "Uncategorized")}
-                  </p>
-                  <p className="truncate text-sm text-zinc-500">
-                    {t.occurredOn} · {t.accountName} ·{" "}
-                    {t.categoryName ?? "Uncategorized"}
-                    {t.note ? ` · ${t.note}` : ""}
-                  </p>
-                </div>
-                <Amount type={t.type} cents={t.amountCents} />
+                    <p className="truncate font-medium">
+                      {t.description || (t.categoryName ?? "Uncategorized")}
+                    </p>
+                    <p className="truncate text-sm text-zinc-500">
+                      {t.occurredOn} · {t.accountName} ·{" "}
+                      {t.categoryName ?? "Uncategorized"}
+                      {t.note ? ` · ${t.note}` : ""}
+                    </p>
+                  </div>
+                  <Amount type={t.type} cents={t.amountCents} />
+              </Link>
             </li>
           ))}
         </ul>
