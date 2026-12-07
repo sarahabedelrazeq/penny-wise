@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, between, desc, eq, gte, lte, or, sql } from "drizzle-orm";
 import type { db as appDb } from "@/db";
 import { categories, financialAccounts, transactions } from "@/db/schema";
 import { monthsInWindow, type DateRange } from "./date-range";
@@ -15,21 +15,27 @@ const cents = (expr: ReturnType<typeof sql>) =>
   sql<number>`coalesce(${expr}, 0)`.mapWith(Number);
 
 /**
- * Totals for the dashboard tiles, in a single pass over the user's rows.
- * Balance = income − expense up to the end of the range. Transfers move
- * money between the user's own accounts, so they never change it.
+ * Totals for the dashboard tiles, for the range and the period before it,
+ * in a single pass over the user's rows.
+ * Balance = income − expense up to a date. Transfers move money between
+ * the user's own accounts, so they never change it.
  */
 export async function queryOverview(db: DB, userId: string, range: DateRange) {
   const inRange = sql`${t.occurredOn} between ${range.from} and ${range.to}`;
+  const inPrev = sql`${t.occurredOn} between ${range.prevFrom} and ${range.prevTo}`;
+  const signed = sql`case
+        when ${t.type} = 'income' then ${t.amountCents}
+        when ${t.type} = 'expense' then -${t.amountCents}
+        else 0 end`;
 
   const [row] = await db
     .select({
-      balance: cents(sql`sum(case
-        when ${t.type} = 'income' then ${t.amountCents}
-        when ${t.type} = 'expense' then -${t.amountCents}
-        else 0 end)`),
+      balance: cents(sql`sum(${signed})`),
+      prevBalance: cents(sql`sum(${signed}) filter (where ${t.occurredOn} <= ${range.prevTo})`),
       income: cents(sql`sum(${t.amountCents}) filter (where ${t.type} = 'income' and ${inRange})`),
       expense: cents(sql`sum(${t.amountCents}) filter (where ${t.type} = 'expense' and ${inRange})`),
+      prevIncome: cents(sql`sum(${t.amountCents}) filter (where ${t.type} = 'income' and ${inPrev})`),
+      prevExpense: cents(sql`sum(${t.amountCents}) filter (where ${t.type} = 'expense' and ${inPrev})`),
     })
     .from(t)
     .where(and(eq(t.userId, userId), lte(t.occurredOn, range.to)));
@@ -39,6 +45,12 @@ export async function queryOverview(db: DB, userId: string, range: DateRange) {
     income: row.income,
     expense: row.expense,
     net: row.income - row.expense,
+    prev: {
+      balance: row.prevBalance,
+      income: row.prevIncome,
+      expense: row.prevExpense,
+      net: row.prevIncome - row.prevExpense,
+    },
   };
 }
 
@@ -93,16 +105,21 @@ export async function queryMonthlyTotals(db: DB, userId: string, range: DateRang
 }
 
 /**
- * Expenses in the range per category, largest first. Transactions without
- * a category are grouped as "Uncategorized".
+ * Expenses per category in the range (`spent`) and in the period before it
+ * (`prevSpent`), largest first. Transactions without a category are grouped
+ * as "Uncategorized".
  */
 export async function queryCategorySpending(db: DB, userId: string, range: DateRange) {
-  const spent = cents(sql`sum(${t.amountCents})`);
+  const inRange = between(t.occurredOn, range.from, range.to);
+  const inPrev = between(t.occurredOn, range.prevFrom, range.prevTo);
+  const spent = cents(sql`sum(${t.amountCents}) filter (where ${inRange})`);
+  const prevSpent = cents(sql`sum(${t.amountCents}) filter (where ${inPrev})`);
   return db
     .select({
       categoryId: categories.id,
       name: sql<string>`coalesce(${categories.name}, 'Uncategorized')`,
       spent,
+      prevSpent,
     })
     .from(t)
     .leftJoin(categories, eq(categories.id, t.categoryId))
@@ -110,10 +127,10 @@ export async function queryCategorySpending(db: DB, userId: string, range: DateR
       and(
         eq(t.userId, userId),
         eq(t.type, "expense"),
-        gte(t.occurredOn, range.from),
-        lte(t.occurredOn, range.to),
+        // Only rows inside one of the two periods (they can have a gap between them).
+        or(inRange, inPrev),
       ),
     )
     .groupBy(categories.id, categories.name)
-    .orderBy(desc(spent), categories.name);
+    .orderBy(desc(spent), desc(prevSpent), categories.name);
 }

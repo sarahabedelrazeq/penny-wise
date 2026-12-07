@@ -187,18 +187,35 @@ const monthYearFmt = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 
-/** "Dec 1 – 7, 2026", "Nov 2026", "Oct 1, 2025 – Dec 7, 2026" */
-export function formatRange(from: ISODate, to: ISODate) {
+const dayNumFmt = new Intl.DateTimeFormat("en-US", { day: "numeric", timeZone: "UTC" });
+
+/**
+ * "Dec 1–7, 2026", "Nov 2026", "Oct 1, 2025 – Jan 15, 2026".
+ * Pass `currentYear` to leave out that year: "Dec 1–7", "Nov".
+ */
+export function formatRange(from: ISODate, to: ISODate, currentYear?: string) {
+  const year = from.slice(0, 4);
+  const sameYear = year === to.slice(0, 4);
+  const showYear = !(sameYear && year === currentYear);
+  const suffix = showYear ? `, ${year}` : "";
+
   if (from.endsWith("-01") && isEndOfMonth(to) && from.slice(0, 7) === to.slice(0, 7)) {
-    return monthYearFmt.format(toDate(from));
+    return (showYear ? monthYearFmt : monthFmt).format(toDate(from));
   }
-  if (from.slice(0, 4) === to.slice(0, 4)) {
-    return `${dayFmt.format(toDate(from))} – ${dayYearFmt.format(toDate(to))}`;
+  if (from.slice(0, 7) === to.slice(0, 7)) {
+    return from === to
+      ? `${dayFmt.format(toDate(from))}${suffix}`
+      : `${dayFmt.format(toDate(from))}–${dayNumFmt.format(toDate(to))}${suffix}`;
+  }
+  if (sameYear) {
+    return `${dayFmt.format(toDate(from))} – ${dayFmt.format(toDate(to))}${suffix}`;
   }
   return `${dayYearFmt.format(toDate(from))} – ${dayYearFmt.format(toDate(to))}`;
 }
 
-export const formatDay = (d: ISODate) => dayYearFmt.format(toDate(d));
+/** "Dec 7, 2026", or "Dec 7" when the year is `currentYear`. */
+export const formatDay = (d: ISODate, currentYear?: string) =>
+  (d.slice(0, 4) === currentYear ? dayFmt : dayYearFmt).format(toDate(d));
 
 /** "2026-12" → "Dec" (or "Dec 2026" when `withYear`). */
 export const formatMonth = (yyyyMm: string, withYear = false) =>
