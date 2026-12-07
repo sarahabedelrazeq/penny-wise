@@ -24,10 +24,16 @@ export default function TransactionsPage() {
 }
 
 async function TransactionsView() {
-  const { rows } = await getTransactions();
+  const { rows, income, expense } = await getTransactions();
 
   return (
     <>
+      <section className="grid grid-cols-3 gap-3">
+        <Stat label="Income" value={formatMoney(income)} tone="text-green-600" />
+        <Stat label="Expenses" value={formatMoney(expense)} tone="text-red-600" />
+        <Stat label="Net" value={formatMoney(income - expense)} />
+      </section>
+
       {rows.length === 0 ? (
         <p className="text-zinc-500">No transactions yet. Add your first one!</p>
       ) : (
@@ -60,5 +66,14 @@ function Amount({ type, cents }: { type: string; cents: number }) {
       {income ? "+" : "−"}
       {formatMoney(cents)}
     </span>
+  );
+}
+
+function Stat({ label, value, tone = "" }: { label: string; value: string; tone?: string }) {
+  return (
+    <div className={`${cardClass} p-4`}>
+      <p className="text-sm text-zinc-500">{label}</p>
+      <p className={`mt-1 text-lg font-semibold sm:text-xl ${tone}`}>{value}</p>
+    </div>
   );
 }

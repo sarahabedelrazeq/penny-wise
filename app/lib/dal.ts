@@ -5,7 +5,12 @@ import { redirect } from "next/navigation";
 import { and, asc, count, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { auth } from "@/auth";
 import { db } from "@/db";
-import { categories, financialAccounts, transactions } from "@/db/schema";
+import {
+  categories,
+  financialAccounts,
+  transactions,
+  type CategoryType,
+} from "@/db/schema";
 import type { TransactionInput } from "./schemas";
 
 /** An error whose message is safe to show the user. */
@@ -108,6 +113,26 @@ export const getCategories = cache(async () => {
     .where(eq(categories.userId, userId))
     .orderBy(asc(categories.type), asc(categories.name));
 });
+
+export async function createCategory(type: CategoryType, name: string) {
+  const { userId } = await verifySession();
+  try {
+    await db.insert(categories).values({ userId, type, name });
+  } catch (e) {
+    if (isUniqueViolation(e)) {
+      throw new UserError(`You already have a ${type} category “${name}”`);
+    }
+    throw e;
+  }
+}
+
+/** Transactions in this category become “Uncategorized”. */
+export async function deleteCategory(id: string) {
+  const { userId } = await verifySession();
+  await db
+    .delete(categories)
+    .where(and(eq(categories.id, id), eq(categories.userId, userId)));
+}
 
 // ---------------------------------------------------------------------------
 // Transactions

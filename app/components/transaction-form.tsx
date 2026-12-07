@@ -143,6 +143,11 @@ export default function TransactionForm({
           ))}
         </select>
         <FieldError messages={errors.categoryId} />
+        <p className="mt-1 text-sm text-zinc-500">
+          <Link href="/categories" className="underline">
+            Manage categories
+          </Link>
+        </p>
       </div>
 
       <div className="sm:col-span-2">

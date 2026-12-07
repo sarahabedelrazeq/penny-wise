@@ -40,6 +40,11 @@ export const NameSchema = z
   .min(1, "Name is required")
   .max(40, "Keep it under 40 characters");
 
+export const CategorySchema = z.object({
+  type: z.enum(["income", "expense"], "Pick income or expense"),
+  name: NameSchema,
+});
+
 export type FieldErrors = Record<string, string[] | undefined>;
 export type FormState = {
   ok?: boolean;
