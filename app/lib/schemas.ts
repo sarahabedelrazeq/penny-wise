@@ -26,11 +26,23 @@ const shared = {
   note: optionalText(500),
 };
 
-export const TransactionSchema = z.object({
-  type: z.enum(["income", "expense"]),
-  ...shared,
-  categoryId: optionalUuid,
-});
+export const TransactionSchema = z
+  .discriminatedUnion("type", [
+    z.object({
+      type: z.enum(["income", "expense"]),
+      ...shared,
+      categoryId: optionalUuid,
+    }),
+    z.object({
+      type: z.literal("transfer"),
+      ...shared,
+      toAccountId: z.uuid("Pick the account to transfer to"),
+    }),
+  ])
+  .refine((t) => t.type !== "transfer" || t.toAccountId !== t.accountId, {
+    path: ["toAccountId"],
+    message: "Pick a different account than the one you transfer from",
+  });
 
 export type TransactionInput = z.infer<typeof TransactionSchema>;
 

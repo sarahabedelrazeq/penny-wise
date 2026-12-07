@@ -16,6 +16,7 @@ import {
   sql,
   type SQL,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { auth } from "@/auth";
 import { db } from "@/db";
 import {
@@ -56,7 +57,11 @@ export const getAccounts = cache(async () => {
     .orderBy(asc(financialAccounts.name));
 });
 
-/** Balance per account. Income adds, expense subtracts. */
+/**
+ * Balance per account. Income adds, expense subtracts.
+ * A transfer subtracts from the source and adds to the destination,
+ * so it moves money without changing the user's total.
+ */
 export async function getAccountsWithBalances() {
   const { userId } = await verifySession();
   const t = transactions;
@@ -69,11 +74,12 @@ export async function getAccountsWithBalances() {
         case
           when ${t.accountId} = ${a.id} and ${t.type} = 'income' then ${t.amountCents}
           when ${t.accountId} = ${a.id} then -${t.amountCents}
+          when ${t.toAccountId} = ${a.id} then ${t.amountCents}
         end), 0)`.mapWith(Number),
       transactionCount: count(t.id),
     })
     .from(a)
-    .leftJoin(t, eq(t.accountId, a.id))
+    .leftJoin(t, or(eq(t.accountId, a.id), eq(t.toAccountId, a.id)))
     .where(eq(a.userId, userId))
     .groupBy(a.id)
     .orderBy(asc(a.name));
@@ -97,7 +103,7 @@ export async function deleteAccount(id: string) {
     .where(
       and(
         eq(transactions.userId, userId),
-        eq(transactions.accountId, id),
+        or(eq(transactions.accountId, id), eq(transactions.toAccountId, id)),
       ),
     );
   if (used > 0) {
@@ -153,10 +159,19 @@ export async function deleteCategory(id: string) {
 // Transactions
 // ---------------------------------------------------------------------------
 
+const toAccount = alias(financialAccounts, "to_account");
+
 function filterConditions(userId: string, f: Filters): SQL[] {
   const where: SQL[] = [eq(transactions.userId, userId)];
   if (f.type) where.push(eq(transactions.type, f.type));
-  if (f.account) where.push(eq(transactions.accountId, f.account));
+  if (f.account) {
+    where.push(
+      or(
+        eq(transactions.accountId, f.account),
+        eq(transactions.toAccountId, f.account),
+      )!,
+    );
+  }
   if (f.category) where.push(eq(transactions.categoryId, f.category));
   if (f.from) where.push(gte(transactions.occurredOn, f.from));
   if (f.to) where.push(lte(transactions.occurredOn, f.to));
@@ -187,10 +202,12 @@ export async function getTransactionsPage(filters: Filters) {
       description: transactions.description,
       note: transactions.note,
       accountName: financialAccounts.name,
+      toAccountName: toAccount.name,
       categoryName: categories.name,
     })
     .from(transactions)
     .innerJoin(financialAccounts, eq(financialAccounts.id, transactions.accountId))
+    .leftJoin(toAccount, eq(toAccount.id, transactions.toAccountId))
     .leftJoin(categories, eq(categories.id, transactions.categoryId))
     .where(where)
     .orderBy(desc(transactions.occurredOn), desc(transactions.createdAt))
@@ -198,6 +215,7 @@ export async function getTransactionsPage(filters: Filters) {
     .offset((page - 1) * PAGE_SIZE);
 
   // Totals for everything matching the filters (all pages).
+  // Transfers are excluded: they are neither income nor expense.
   const summaryQuery = db
     .select({
       total: count(),
@@ -228,9 +246,10 @@ export async function getTransaction(id: string) {
   return row ?? null;
 }
 
-/** Make sure the account and category the transaction points to are the user's. */
+/** Make sure every account/category the transaction points to is the user's. */
 async function assertOwnedRefs(userId: string, input: TransactionInput) {
   const accountIds = [input.accountId];
+  if (input.type === "transfer") accountIds.push(input.toAccountId);
 
   const owned = await db
     .select({ id: financialAccounts.id })
@@ -245,7 +264,7 @@ async function assertOwnedRefs(userId: string, input: TransactionInput) {
     throw new UserError("That account doesn’t exist anymore.");
   }
 
-  if (input.categoryId) {
+  if (input.type !== "transfer" && input.categoryId) {
     const [cat] = await db
       .select({ type: categories.type })
       .from(categories)
@@ -264,7 +283,8 @@ function toRow(input: TransactionInput) {
     type: input.type,
     amountCents: input.amount,
     accountId: input.accountId,
-    categoryId: input.categoryId,
+    toAccountId: input.type === "transfer" ? input.toAccountId : null,
+    categoryId: input.type === "transfer" ? null : input.categoryId,
     occurredOn: input.occurredOn,
     description: input.description,
     note: input.note,

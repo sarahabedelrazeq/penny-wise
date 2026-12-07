@@ -60,6 +60,7 @@ async function AccountsList() {
       <p className="text-right font-semibold">Total: {formatMoney(total)}</p>
       <p className="text-sm text-zinc-500">
         To set a starting balance, add an Income transaction to the account.
+        Transfers move money between accounts without changing the total.
       </p>
     </section>
   );

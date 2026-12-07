@@ -13,11 +13,12 @@ import {
 
 type Option = { id: string; name: string };
 type CategoryOption = Option & { type: "income" | "expense" };
-type TxType = "expense" | "income";
+type TxType = "expense" | "income" | "transfer";
 
 const TYPES: { value: TxType; label: string }[] = [
   { value: "expense", label: "Expense" },
   { value: "income", label: "Income" },
+  { value: "transfer", label: "Transfer" },
 ];
 
 export default function TransactionForm({
@@ -38,13 +39,14 @@ export default function TransactionForm({
   const v = state.values ?? initial;
   const [type, setType] = useState<TxType>((initial.type as TxType) ?? "expense");
   const errors = state.errors ?? {};
+  const isTransfer = type === "transfer";
   const typeCategories = categories.filter((c) => c.type === type);
 
   return (
     <form action={formAction} className="grid gap-4 sm:grid-cols-2">
       <fieldset className="sm:col-span-2">
         <legend className={labelClass}>Type</legend>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-3 gap-2">
           {TYPES.map((t) => (
             <label
               key={t.value}
@@ -62,6 +64,12 @@ export default function TransactionForm({
             </label>
           ))}
         </div>
+        {isTransfer && (
+          <p className="mt-2 text-sm text-zinc-500">
+            Moves money between your own accounts. It doesn’t count as income or
+            expense.
+          </p>
+        )}
       </fieldset>
 
       <div>
@@ -101,7 +109,7 @@ export default function TransactionForm({
 
       <div>
         <label htmlFor="accountId" className={labelClass}>
-          Account
+          {isTransfer ? "From account" : "Account"}
         </label>
         <select
           id="accountId"
@@ -119,36 +127,61 @@ export default function TransactionForm({
         <FieldError messages={errors.accountId} />
       </div>
 
-      <div>
-        <label htmlFor="categoryId" className={labelClass}>
-          Category
-        </label>
-        {/* Remount when the type changes so a stale category isn't kept. */}
-        <select
-          key={type}
-          id="categoryId"
-          name="categoryId"
-          defaultValue={
-            typeCategories.some((c) => c.id === v.categoryId)
-              ? v.categoryId
-              : ""
-          }
-          className={inputClass}
-        >
-          <option value="">Uncategorized</option>
-          {typeCategories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
+      {isTransfer ? (
+        <div>
+          <label htmlFor="toAccountId" className={labelClass}>
+            To account
+          </label>
+          <select
+            id="toAccountId"
+            name="toAccountId"
+            required
+            defaultValue={v.toAccountId ?? ""}
+            className={inputClass}
+          >
+            <option value="" disabled>
+              Choose…
             </option>
-          ))}
-        </select>
-        <FieldError messages={errors.categoryId} />
-        <p className="mt-1 text-sm text-zinc-500">
-          <Link href="/categories" className="underline">
-            Manage categories
-          </Link>
-        </p>
-      </div>
+            {accounts.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+          <FieldError messages={errors.toAccountId} />
+        </div>
+      ) : (
+        <div>
+          <label htmlFor="categoryId" className={labelClass}>
+            Category
+          </label>
+          {/* Remount when the type changes so a stale category isn't kept. */}
+          <select
+            key={type}
+            id="categoryId"
+            name="categoryId"
+            defaultValue={
+              typeCategories.some((c) => c.id === v.categoryId)
+                ? v.categoryId
+                : ""
+            }
+            className={inputClass}
+          >
+            <option value="">Uncategorized</option>
+            {typeCategories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <FieldError messages={errors.categoryId} />
+          <p className="mt-1 text-sm text-zinc-500">
+            <Link href="/categories" className="underline">
+              Manage categories
+            </Link>
+          </p>
+        </div>
+      )}
 
       <div className="sm:col-span-2">
         <label htmlFor="description" className={labelClass}>

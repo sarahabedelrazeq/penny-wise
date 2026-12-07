@@ -60,7 +60,8 @@ async function TransactionsView({
         <Stat label="Net" value={formatMoney(result.income - result.expense)} />
       </section>
       <p className="-mt-3 text-sm text-zinc-500">
-        {isFiltered ? "Totals for the filtered results." : "Totals for all time."}
+        {isFiltered ? "Totals for the filtered results." : "Totals for all time."}{" "}
+        Transfers aren’t counted.
       </p>
 
       <FiltersForm
@@ -87,11 +88,16 @@ async function TransactionsView({
                 >
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">
-                      {t.description || (t.categoryName ?? "Uncategorized")}
+                      {t.description ||
+                        (t.type === "transfer"
+                          ? "Transfer"
+                          : (t.categoryName ?? "Uncategorized"))}
                     </p>
                     <p className="truncate text-sm text-zinc-500">
-                      {t.occurredOn} · {t.accountName} ·{" "}
-                      {t.categoryName ?? "Uncategorized"}
+                      {t.occurredOn} ·{" "}
+                      {t.type === "transfer"
+                        ? `${t.accountName} → ${t.toAccountName}`
+                        : `${t.accountName} · ${t.categoryName ?? "Uncategorized"}`}
                       {t.note ? ` · ${t.note}` : ""}
                     </p>
                   </div>
@@ -113,6 +119,9 @@ async function TransactionsView({
 }
 
 function Amount({ type, cents }: { type: string; cents: number }) {
+  if (type === "transfer") {
+    return <span className="font-mono text-zinc-500">⇄ {formatMoney(cents)}</span>;
+  }
   const income = type === "income";
   return (
     <span className={`font-mono ${income ? "text-green-600" : "text-red-600"}`}>
@@ -161,6 +170,7 @@ function FiltersForm({
           <option value="">All</option>
           <option value="income">Income</option>
           <option value="expense">Expense</option>
+          <option value="transfer">Transfer</option>
         </select>
       </div>
       <div>
