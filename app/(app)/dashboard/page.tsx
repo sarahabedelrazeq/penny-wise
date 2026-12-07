@@ -1,0 +1,141 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import RangePicker from "@/app/components/range-picker";
+import { cardClass } from "@/app/components/ui";
+import { getOverview, getRecentTransactions } from "@/app/lib/analytics";
+import { formatDay, formatRange, resolveRange } from "@/app/lib/date-range";
+import { formatMoney } from "@/app/lib/format";
+
+export const metadata: Metadata = { title: "Dashboard · Penny Wise" };
+
+export default function DashboardPage({
+  searchParams,
+}: PageProps<"/dashboard">) {
+  return (
+    <main className="flex flex-col gap-6">
+      <h1 className="text-2xl font-semibold">Dashboard</h1>
+      <Suspense fallback={<p className="text-zinc-500">Crunching your numbers…</p>}>
+        <Dashboard searchParams={searchParams} />
+      </Suspense>
+    </main>
+  );
+}
+
+async function Dashboard({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = await searchParams;
+  await connection(); // "today" must be read per request, not at build time
+  const today = new Date().toISOString().slice(0, 10);
+  const range = resolveRange(params, today);
+
+  const [overview, recent] = await Promise.all([
+    getOverview(range),
+    getRecentTransactions(),
+  ]);
+  const period = formatRange(range.from, range.to);
+  const savingsRate =
+    overview.income > 0 ? Math.round((overview.net / overview.income) * 100) : null;
+
+  return (
+    <>
+      <section className="flex flex-wrap items-end justify-between gap-3">
+        <p className="text-zinc-500">{period}</p>
+        <RangePicker key={`${range.key}:${range.from}:${range.to}`} range={range.key} from={range.from} to={range.to} />
+      </section>
+
+      <section aria-label="Overview" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatTile
+          label="Total balance"
+          value={formatMoney(overview.balance)}
+          hint={`All accounts on ${formatDay(range.to)}`}
+        />
+        <StatTile label="Income" value={formatMoney(overview.income)} hint={period} />
+        <StatTile label="Expenses" value={formatMoney(overview.expense)} hint={period} />
+        <StatTile
+          label="Net savings"
+          value={formatMoney(overview.net)}
+          hint={savingsRate === null ? "No income yet" : `${savingsRate}% of income`}
+        />
+      </section>
+
+      <RecentTransactions rows={recent} />
+    </>
+  );
+}
+
+function StatTile({
+  label,
+  value,
+  hint,
+  children,
+}: {
+  label: string;
+  value: string;
+  hint: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className={`${cardClass} flex flex-col gap-1 p-4`}>
+      <p className="text-sm text-zinc-500">{label}</p>
+      <p className="text-2xl font-semibold tabular-nums">{value}</p>
+      <p className="text-sm text-zinc-500">{hint}</p>
+      {children}
+    </div>
+  );
+}
+
+function RecentTransactions({
+  rows,
+}: {
+  rows: Awaited<ReturnType<typeof getRecentTransactions>>;
+}) {
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-semibold">Recent transactions</h2>
+        <Link href="/transactions" className="text-sm underline">
+          View all
+        </Link>
+      </div>
+      {rows.length === 0 ? (
+        <p className="text-zinc-500">
+          No transactions yet.{" "}
+          <Link href="/transactions/new" className="underline">
+            Add your first one
+          </Link>
+          .
+        </p>
+      ) : (
+        <ul className={`${cardClass} divide-y divide-zinc-200 dark:divide-zinc-800`}>
+          {rows.map((t) => (
+            <li key={t.id}>
+              <Link
+                href={`/transactions/${t.id}/edit`}
+                className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50 dark:hover:bg-zinc-900"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">
+                    {t.description ||
+                      (t.type === "transfer" ? "Transfer" : (t.categoryName ?? "Uncategorized"))}
+                  </p>
+                  <p className="truncate text-sm text-zinc-500">
+                    {formatDay(t.occurredOn)} · {t.accountName}
+                  </p>
+                </div>
+                <span className="font-mono tabular-nums">
+                  {t.type === "income" ? "+" : t.type === "expense" ? "−" : "⇄ "}
+                  {formatMoney(t.amountCents)}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
