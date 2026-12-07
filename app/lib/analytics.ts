@@ -2,6 +2,7 @@ import "server-only";
 
 import { db } from "@/db";
 import {
+  queryCategorySpending,
   queryMonthlyTotals,
   queryOverview,
   queryRecentTransactions,
@@ -24,4 +25,9 @@ export async function getRecentTransactions(limit = 5) {
 export async function getMonthlyTotals(range: DateRange) {
   const { userId } = await verifySession();
   return queryMonthlyTotals(db, userId, range);
+}
+
+export async function getCategorySpending(range: DateRange) {
+  const { userId } = await verifySession();
+  return queryCategorySpending(db, userId, range);
 }

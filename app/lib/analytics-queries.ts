@@ -91,3 +91,29 @@ export async function queryMonthlyTotals(db: DB, userId: string, range: DateRang
     expense: byMonth.get(m)?.expense ?? 0,
   }));
 }
+
+/**
+ * Expenses in the range per category, largest first. Transactions without
+ * a category are grouped as "Uncategorized".
+ */
+export async function queryCategorySpending(db: DB, userId: string, range: DateRange) {
+  const spent = cents(sql`sum(${t.amountCents})`);
+  return db
+    .select({
+      categoryId: categories.id,
+      name: sql<string>`coalesce(${categories.name}, 'Uncategorized')`,
+      spent,
+    })
+    .from(t)
+    .leftJoin(categories, eq(categories.id, t.categoryId))
+    .where(
+      and(
+        eq(t.userId, userId),
+        eq(t.type, "expense"),
+        gte(t.occurredOn, range.from),
+        lte(t.occurredOn, range.to),
+      ),
+    )
+    .groupBy(categories.id, categories.name)
+    .orderBy(desc(spent), categories.name);
+}

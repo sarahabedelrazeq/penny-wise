@@ -2,12 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import CategoryChart, {
+  type CategorySlice,
+} from "@/app/components/charts/category-chart";
 import ChartCard, { DataTable } from "@/app/components/charts/chart-card";
 import IncomeExpenseChart from "@/app/components/charts/income-expense-chart";
 import SpendingTrendChart from "@/app/components/charts/spending-trend-chart";
 import RangePicker from "@/app/components/range-picker";
 import { cardClass } from "@/app/components/ui";
 import {
+  getCategorySpending,
   getMonthlyTotals,
   getOverview,
   getRecentTransactions,
@@ -45,9 +49,10 @@ async function Dashboard({
   const today = new Date().toISOString().slice(0, 10);
   const range = resolveRange(params, today);
 
-  const [overview, monthly, recent] = await Promise.all([
+  const [overview, monthly, byCategory, recent] = await Promise.all([
     getOverview(range),
     getMonthlyTotals(range),
+    getCategorySpending(range),
     getRecentTransactions(),
   ]);
   const period = formatRange(range.from, range.to);
@@ -77,6 +82,8 @@ async function Dashboard({
       </section>
 
       <MonthlyCharts monthly={monthly} />
+
+      <CategoryBreakdown rows={byCategory} period={period} />
 
       <RecentTransactions rows={recent} />
     </>
@@ -132,6 +139,53 @@ function MonthlyCharts({
         {hasData ? <SpendingTrendChart data={monthly} average={average} /> : empty}
       </ChartCard>
     </div>
+  );
+}
+
+const TOP_CATEGORIES = 7;
+
+/** Spending by category; anything past the top 7 is folded into "Other". */
+function CategoryBreakdown({
+  rows,
+  period,
+}: {
+  rows: Awaited<ReturnType<typeof getCategorySpending>>;
+  period: string;
+}) {
+  const total = rows.reduce((sum, r) => sum + r.spent, 0);
+  const top = rows.slice(0, TOP_CATEGORIES);
+  const rest = rows.slice(TOP_CATEGORIES);
+  const slices: CategorySlice[] = top.map((r) => ({
+    name: r.name,
+    spent: r.spent,
+    share: total ? r.spent / total : 0,
+  }));
+  if (rest.length) {
+    const spent = rest.reduce((sum, r) => sum + r.spent, 0);
+    slices.push({ name: `Other (${rest.length})`, spent, share: spent / total });
+  }
+
+  return (
+    <ChartCard
+      title="Spending by category"
+      subtitle={`${period} · ${formatMoney(total)} total`}
+      table={
+        <DataTable
+          head={["Category", "Spent", "Share"]}
+          rows={rows.map((r) => [
+            r.name,
+            formatMoney(r.spent),
+            `${total ? Math.round((r.spent / total) * 100) : 0}%`,
+          ])}
+        />
+      }
+    >
+      {total > 0 ? (
+        <CategoryChart data={slices} />
+      ) : (
+        <p className="py-10 text-center text-zinc-500">No expenses in this period.</p>
+      )}
+    </ChartCard>
   );
 }
 
