@@ -101,6 +101,7 @@ async function TransactionsView({
                       {t.note ? ` · ${t.note}` : ""}
                     </p>
                   </div>
+                  {t.receiptCount > 0 && <ReceiptCount count={t.receiptCount} />}
                   <Amount type={t.type} cents={t.amountCents} />
                 </Link>
               </li>
@@ -290,5 +291,18 @@ function Stat({ label, value, tone = "" }: { label: string; value: string; tone?
       <p className="text-sm text-zinc-500">{label}</p>
       <p className={`mt-1 text-lg font-semibold sm:text-xl ${tone}`}>{value}</p>
     </div>
+  );
+}
+
+function ReceiptCount({ count }: { count: number }) {
+  const label = `${count} ${count === 1 ? "receipt" : "receipts"}`;
+  return (
+    <span title={label} className="flex items-center gap-0.5 text-sm text-zinc-500">
+      <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4">
+        <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+      </svg>
+      <span className="sr-only">{label}</span>
+      {count > 1 && <span aria-hidden>{count}</span>}
+    </span>
   );
 }

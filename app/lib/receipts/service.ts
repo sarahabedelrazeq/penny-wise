@@ -1,6 +1,18 @@
-import { and, desc, eq, isNotNull, isNull, type SQL } from "drizzle-orm";
+import {
+  and,
+  between,
+  desc,
+  eq,
+  ilike,
+  isNotNull,
+  isNull,
+  notInArray,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import type { db as appDb } from "@/db";
-import { receipts, transactions } from "@/db/schema";
+import { financialAccounts, receipts, transactions } from "@/db/schema";
 import type { ReceiptDetails } from "../schemas";
 import type { FileStorage } from "../storage";
 import {
@@ -203,3 +215,137 @@ export async function listReceipts(db: DB, userId: string, filter: ReceiptFilter
 }
 
 export type ReceiptListItem = Awaited<ReturnType<typeof listReceipts>>[number];
+
+// ---------------------------------------------------------------------------
+// Linking receipts and transactions
+// ---------------------------------------------------------------------------
+
+/** Attaches the receipt to a transaction, or detaches it with `null`. */
+export async function linkReceipt(
+  { db, userId }: Pick<Ctx, "db" | "userId">,
+  id: string,
+  transactionId: string | null,
+): Promise<Result> {
+  if (transactionId && !(await ownsTransaction(db, userId, transactionId))) {
+    return { ok: false, message: "That transaction doesn’t exist anymore." };
+  }
+  const updated = await db
+    .update(receipts)
+    .set({ transactionId })
+    .where(and(eq(receipts.id, id), eq(receipts.userId, userId)))
+    .returning({ id: receipts.id });
+  return updated.length ? { ok: true } : { ok: false, message: "Receipt not found." };
+}
+
+const transactionColumns = {
+  id: transactions.id,
+  type: transactions.type,
+  amountCents: transactions.amountCents,
+  occurredOn: transactions.occurredOn,
+  description: transactions.description,
+  accountName: financialAccounts.name,
+};
+
+export type TransactionOption = {
+  id: string;
+  type: "income" | "expense" | "transfer";
+  amountCents: number;
+  occurredOn: string;
+  description: string | null;
+  accountName: string;
+};
+
+/** Days either side of the bill's date that a payment may fall on. */
+const MATCH_DAYS = 14;
+
+const shiftDays = (iso: string, days: number) => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+};
+
+/**
+ * Transactions to link a receipt to. `matches` have the receipt's total
+ * (paid within two weeks of its date, when it has one); `others` are the
+ * most recent transactions, or the ones matching `q`.
+ */
+export async function suggestTransactions(
+  db: DB,
+  userId: string,
+  receipt: { amountCents: number | null; issuedOn: string | null },
+  q = "",
+): Promise<{ matches: TransactionOption[]; others: TransactionOption[] }> {
+  const order = [desc(transactions.occurredOn), desc(transactions.createdAt)];
+
+  let matches: TransactionOption[] = [];
+  if (receipt.amountCents !== null) {
+    const where = [eq(transactions.userId, userId), eq(transactions.amountCents, receipt.amountCents)];
+    if (receipt.issuedOn) {
+      where.push(
+        between(
+          transactions.occurredOn,
+          shiftDays(receipt.issuedOn, -MATCH_DAYS),
+          shiftDays(receipt.issuedOn, MATCH_DAYS),
+        ),
+      );
+    }
+    matches = await base(db)
+      .where(and(...where))
+      // Closest to the bill's date first.
+      .orderBy(
+        ...(receipt.issuedOn
+          ? [sql`abs(${transactions.occurredOn} - ${receipt.issuedOn}::date)`, ...order]
+          : order),
+      )
+      .limit(5);
+  }
+
+  const where: SQL[] = [eq(transactions.userId, userId)];
+  if (matches.length) where.push(notInArray(transactions.id, matches.map((m) => m.id)));
+  const term = q.trim().slice(0, 100);
+  if (term) {
+    const pattern = `%${term.replace(/[\\%_]/g, "\\$&")}%`;
+    where.push(or(ilike(transactions.description, pattern), ilike(transactions.note, pattern))!);
+  }
+  const others = await base(db).where(and(...where)).orderBy(...order).limit(15);
+  return { matches, others };
+}
+
+/** The receipts attached to one transaction, oldest first. */
+export async function listTransactionReceipts(db: DB, userId: string, transactionId: string) {
+  return db
+    .select(receiptColumns)
+    .from(receipts)
+    .where(and(eq(receipts.userId, userId), eq(receipts.transactionId, transactionId)))
+    .orderBy(receipts.createdAt);
+}
+
+/** Receipts not attached to anything yet, newest first (to attach to a transaction). */
+export async function listUnlinkedReceipts(db: DB, userId: string) {
+  return db
+    .select({
+      id: receipts.id,
+      fileName: receipts.fileName,
+      vendor: receipts.vendor,
+      issuedOn: receipts.issuedOn,
+      amountCents: receipts.amountCents,
+    })
+    .from(receipts)
+    .where(and(eq(receipts.userId, userId), isNull(receipts.transactionId)))
+    .orderBy(desc(receipts.createdAt))
+    .limit(100);
+}
+
+/** The linked transaction, for the receipt page. */
+export async function findTransactionOption(db: DB, userId: string, id: string) {
+  const [row] = await base(db)
+    .where(and(eq(transactions.id, id), eq(transactions.userId, userId)));
+  return (row as TransactionOption | undefined) ?? null;
+}
+
+function base(db: DB) {
+  return db
+    .select(transactionColumns)
+    .from(transactions)
+    .innerJoin(financialAccounts, eq(financialAccounts.id, transactions.accountId));
+}

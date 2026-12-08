@@ -26,7 +26,15 @@ import {
   type CategoryType,
 } from "@/db/schema";
 import { queryImportHistory } from "./import/save";
-import { findReceipt, listReceipts, type ReceiptFilter } from "./receipts/service";
+import {
+  findReceipt,
+  findTransactionOption,
+  listReceipts,
+  listTransactionReceipts,
+  listUnlinkedReceipts,
+  suggestTransactions,
+  type ReceiptFilter,
+} from "./receipts/service";
 import { getStorage } from "./storage";
 import type { Filters, TransactionInput } from "./schemas";
 
@@ -207,6 +215,9 @@ export async function getTransactionsPage(filters: Filters) {
       accountName: financialAccounts.name,
       toAccountName: toAccount.name,
       categoryName: categories.name,
+      // Table names spelled out: Drizzle leaves columns unqualified in some
+      // queries, and a bare "id" here would mean the receipt's id.
+      receiptCount: sql<number>`(select count(*) from "receipts" r where r."transaction_id" = "transactions"."id")`.mapWith(Number),
     })
     .from(transactions)
     .innerJoin(financialAccounts, eq(financialAccounts.id, transactions.accountId))
@@ -345,4 +356,26 @@ export async function getReceipts(filter: ReceiptFilter = "all") {
 export async function getReceipt(id: string) {
   const { userId } = await verifySession();
   return findReceipt(db, userId, id);
+}
+
+/** The receipt's transaction, or ways to pick one. */
+export async function getReceiptLinking(
+  receipt: { transactionId: string | null; amountCents: number | null; issuedOn: string | null },
+  q: string,
+) {
+  const { userId } = await verifySession();
+  if (receipt.transactionId) {
+    return { linked: await findTransactionOption(db, userId, receipt.transactionId), matches: [], others: [] };
+  }
+  return { linked: null, ...(await suggestTransactions(db, userId, receipt, q)) };
+}
+
+/** Receipts on a transaction, and the unlinked ones that could be added. */
+export async function getTransactionReceipts(transactionId: string) {
+  const { userId } = await verifySession();
+  const [attached, unlinked] = await Promise.all([
+    listTransactionReceipts(db, userId, transactionId),
+    listUnlinkedReceipts(db, userId),
+  ]);
+  return { attached, unlinked };
 }

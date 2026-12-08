@@ -3,9 +3,15 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
 import DeleteButton from "@/app/components/delete-button";
+import TransactionReceipts from "@/app/components/receipts/transaction-receipts";
 import TransactionForm from "@/app/components/transaction-form";
 import { cardClass } from "@/app/components/ui";
-import { getAccounts, getCategories, getTransaction } from "@/app/lib/dal";
+import {
+  getAccounts,
+  getCategories,
+  getTransaction,
+  getTransactionReceipts,
+} from "@/app/lib/dal";
 import { centsToInput } from "@/app/lib/format";
 import { removeTransaction, saveTransaction } from "../../actions";
 
@@ -32,10 +38,11 @@ async function EditTransaction({
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
 
-  const [tx, accounts, categories] = await Promise.all([
+  const [tx, accounts, categories, receipts] = await Promise.all([
     getTransaction(id),
     getAccounts(),
     getCategories(),
+    getTransactionReceipts(id),
   ]);
   if (!tx) notFound();
 
@@ -59,11 +66,20 @@ async function EditTransaction({
           submitLabel="Save changes"
         />
       </div>
+      <TransactionReceipts
+        transactionId={tx.id}
+        attached={receipts.attached}
+        unlinked={receipts.unlinked}
+      />
       <div className="flex justify-end">
         <DeleteButton
           action={removeTransaction.bind(null, tx.id)}
           label="Delete transaction"
-          confirmMessage="Delete this transaction? This can’t be undone."
+          confirmMessage={
+            receipts.attached.length
+              ? "Delete this transaction? Its receipts are kept in Receipts, unlinked. This can’t be undone."
+              : "Delete this transaction? This can’t be undone."
+          }
           className="rounded-lg border border-red-300 px-4 py-2 text-sm text-red-600 hover:bg-red-50 dark:border-red-900 dark:hover:bg-red-950"
         />
       </div>

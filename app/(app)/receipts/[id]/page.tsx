@@ -6,35 +6,44 @@ import { z } from "zod";
 import DeleteButton from "@/app/components/delete-button";
 import ReceiptDetailsForm from "@/app/components/receipts/receipt-details-form";
 import ReplaceFileButton from "@/app/components/receipts/replace-file-button";
+import { LinkedTransaction, TransactionPicker } from "@/app/components/receipts/transaction-picker";
 import { cardClass, secondaryButton } from "@/app/components/ui";
-import { getReceipt } from "@/app/lib/dal";
+import { getReceipt, getReceiptLinking } from "@/app/lib/dal";
 import { centsToInput } from "@/app/lib/format";
-import { formatBytes } from "@/app/lib/receipts/files";
+import { formatBytes, receiptFileUrl } from "@/app/lib/receipts/files";
 import { removeReceipt, saveReceiptDetails } from "../actions";
 
 export const metadata: Metadata = { title: "Receipt · Penny Wise" };
 
-export default function ReceiptPage({ params }: PageProps<"/receipts/[id]">) {
+export default function ReceiptPage({ params, searchParams }: PageProps<"/receipts/[id]">) {
   return (
     <main className="flex flex-col gap-4">
       <Link href="/receipts" className="text-sm text-zinc-500 hover:underline">
         ← All receipts
       </Link>
       <Suspense fallback={<p className="text-zinc-500">Loading…</p>}>
-        <Receipt params={params} />
+        <Receipt params={params} searchParams={searchParams} />
       </Suspense>
     </main>
   );
 }
 
-async function Receipt({ params }: { params: Promise<{ id: string }> }) {
+async function Receipt({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: PageProps<"/receipts/[id]">["searchParams"];
+}) {
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
   const receipt = await getReceipt(id);
   if (!receipt) notFound();
 
-  // Changes when the file is replaced, so the browser never shows the old one.
-  const fileUrl = `/receipts/${receipt.id}/file?v=${receipt.updatedAt.getTime()}`;
+  const rawQ = (await searchParams).q;
+  const q = (Array.isArray(rawQ) ? rawQ[0] : rawQ)?.trim() ?? "";
+  const linking = await getReceiptLinking(receipt, q);
+  const fileUrl = receiptFileUrl(receipt);
 
   return (
     <>
@@ -49,7 +58,7 @@ async function Receipt({ params }: { params: Promise<{ id: string }> }) {
         <a href={fileUrl} target="_blank" rel="noopener" className={secondaryButton}>
           Open
         </a>
-        <a href={`${fileUrl}&download`} className={secondaryButton}>
+        <a href={receiptFileUrl(receipt, true)} className={secondaryButton}>
           Download
         </a>
         <ReplaceFileButton receiptId={receipt.id} />
@@ -65,6 +74,18 @@ async function Receipt({ params }: { params: Promise<{ id: string }> }) {
             amount: receipt.amountCents === null ? "" : centsToInput(receipt.amountCents),
           }}
         />
+      </section>
+
+      <section className={`${cardClass} p-4`}>
+        <h2 className="mb-3 font-semibold">Transaction</h2>
+        {linking.linked ? (
+          <LinkedTransaction receiptId={receipt.id} tx={linking.linked} />
+        ) : (
+          <>
+            <p className="mb-3 text-sm text-zinc-500">Not linked yet. Pick the payment this bill belongs to.</p>
+            <TransactionPicker receiptId={receipt.id} matches={linking.matches} others={linking.others} q={q} />
+          </>
+        )}
       </section>
 
       <div className="flex justify-end">

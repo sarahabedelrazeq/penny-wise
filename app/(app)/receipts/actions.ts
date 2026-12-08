@@ -6,6 +6,7 @@ import { z } from "zod";
 import { receiptContext } from "@/app/lib/dal";
 import {
   deleteReceipt,
+  linkReceipt,
   replaceReceiptFile,
   updateReceiptDetails,
   uploadReceipt,
@@ -89,4 +90,21 @@ export async function removeReceipt(id: string): Promise<FormState> {
   if (!result.ok) return { message: result.message };
   revalidatePath("/", "layout");
   redirect("/receipts");
+}
+
+/** Links a receipt to a transaction, or unlinks it with `null`. For <form action>. */
+export async function linkReceiptAction(receiptId: string, transactionId: string | null) {
+  const ids = z.object({ receiptId: z.uuid(), transactionId: z.uuid().nullable() });
+  const parsed = ids.safeParse({ receiptId, transactionId });
+  if (!parsed.success) return;
+  const result = await linkReceipt(await receiptContext(), parsed.data.receiptId, parsed.data.transactionId);
+  if (!result.ok) console.warn("[receipts] link failed:", result.message);
+  // Either way, show what's actually saved now.
+  revalidatePath("/", "layout");
+}
+
+/** From a transaction: attach a receipt picked from a list. */
+export async function attachExistingReceipt(transactionId: string, formData: FormData) {
+  const receiptId = formData.get("receiptId");
+  if (typeof receiptId === "string") await linkReceiptAction(receiptId, transactionId);
 }

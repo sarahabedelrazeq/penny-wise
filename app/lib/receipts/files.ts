@@ -61,3 +61,7 @@ export function formatBytes(n: number) {
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
+
+/** Where the app serves a receipt's file. The version changes when the file is replaced. */
+export const receiptFileUrl = (r: { id: string; updatedAt: Date }, download = false) =>
+  `/receipts/${r.id}/file?v=${r.updatedAt.getTime()}${download ? "&download" : ""}`;
