@@ -5,6 +5,7 @@ import { formatMoney } from "@/app/lib/format";
 import { receiptFileUrl } from "@/app/lib/receipts/files";
 import type { listTransactionReceipts, listUnlinkedReceipts } from "@/app/lib/receipts/service";
 import { cardClass, inputClass, secondaryButton } from "../ui";
+import AttachmentViewer from "./attachment-viewer";
 import ReceiptUploader from "./receipt-uploader";
 
 type Attached = Awaited<ReturnType<typeof listTransactionReceipts>>[number];
@@ -34,30 +35,31 @@ export default function TransactionReceipts({
         Bills & receipts{attached.length > 0 && <span className="font-normal text-zinc-500"> ({attached.length})</span>}
       </h2>
       {attached.length > 0 && (
-        <ul className="divide-y divide-zinc-200 rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
-          {attached.map((r) => (
-            <li key={r.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
-              <div className="min-w-0 flex-1">
-                <Link href={`/receipts/${r.id}`} className="block truncate font-medium hover:underline">
-                  {r.vendor ?? r.fileName}
+        <AttachmentViewer
+          items={attached.map((r) => ({
+            id: r.id,
+            title: r.vendor ?? r.fileName,
+            subtitle:
+              [r.issuedOn && formatDay(r.issuedOn), r.amountCents !== null && formatMoney(r.amountCents), r.vendor && r.fileName]
+                .filter(Boolean)
+                .join(" · ") || (r.contentType === "application/pdf" ? "PDF" : "Image"),
+            contentType: r.contentType,
+            url: receiptFileUrl(r),
+            downloadUrl: receiptFileUrl(r, true),
+            actions: (
+              <>
+                <Link href={`/receipts/${r.id}`} className={smallButton}>
+                  Details
                 </Link>
-                <p className="truncate text-sm text-zinc-500">
-                  {[r.issuedOn && formatDay(r.issuedOn), r.amountCents !== null && formatMoney(r.amountCents), r.vendor && r.fileName]
-                    .filter(Boolean)
-                    .join(" · ") || (r.contentType === "application/pdf" ? "PDF" : "Image")}
-                </p>
-              </div>
-              <a href={receiptFileUrl(r)} target="_blank" rel="noopener" className={smallButton}>
-                Open
-              </a>
-              <form action={linkReceiptAction.bind(null, r.id, null)}>
-                <button type="submit" className={smallButton}>
-                  Unlink
-                </button>
-              </form>
-            </li>
-          ))}
-        </ul>
+                <form action={linkReceiptAction.bind(null, r.id, null)}>
+                  <button type="submit" className={smallButton}>
+                    Unlink
+                  </button>
+                </form>
+              </>
+            ),
+          }))}
+        />
       )}
       <ReceiptUploader transactionId={transactionId} compact />
       {unlinked.length > 0 && (

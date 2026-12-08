@@ -4,13 +4,14 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
 import DeleteButton from "@/app/components/delete-button";
+import FilePreview from "@/app/components/receipts/file-preview";
 import ReceiptDetailsForm from "@/app/components/receipts/receipt-details-form";
 import ReplaceFileButton from "@/app/components/receipts/replace-file-button";
 import { LinkedTransaction, TransactionPicker } from "@/app/components/receipts/transaction-picker";
 import { cardClass, secondaryButton } from "@/app/components/ui";
 import { getReceipt, getReceiptLinking } from "@/app/lib/dal";
 import { centsToInput } from "@/app/lib/format";
-import { formatBytes, receiptFileUrl } from "@/app/lib/receipts/files";
+import { formatBytes, isImage, receiptFileUrl } from "@/app/lib/receipts/files";
 import { removeReceipt, saveReceiptDetails } from "../actions";
 
 export const metadata: Metadata = { title: "Receipt · Penny Wise" };
@@ -62,6 +63,15 @@ async function Receipt({
           Download
         </a>
         <ReplaceFileButton receiptId={receipt.id} />
+      </section>
+
+      <section
+        aria-label="Preview"
+        className={`${cardClass} overflow-hidden bg-zinc-100 p-3 dark:bg-zinc-950 ${
+          isImage(receipt.contentType) ? "flex max-h-[75vh] justify-center" : "h-[75vh]"
+        }`}
+      >
+        <FilePreview url={fileUrl} contentType={receipt.contentType} title={receipt.fileName} />
       </section>
 
       <section className={`${cardClass} p-4`}>

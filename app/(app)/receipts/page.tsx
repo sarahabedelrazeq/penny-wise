@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import ReceiptThumb from "@/app/components/receipts/receipt-thumb";
 import ReceiptUploader from "@/app/components/receipts/receipt-uploader";
 import { cardClass } from "@/app/components/ui";
 import { getReceipts } from "@/app/lib/dal";
 import { formatDay } from "@/app/lib/date-range";
 import { formatMoney } from "@/app/lib/format";
-import { formatBytes } from "@/app/lib/receipts/files";
+import { formatBytes, receiptFileUrl } from "@/app/lib/receipts/files";
 import type { ReceiptFilter, ReceiptListItem } from "@/app/lib/receipts/service";
 
 export const metadata: Metadata = { title: "Receipts · Penny Wise" };
@@ -81,7 +82,7 @@ function ReceiptRow({ receipt: r }: { receipt: ReceiptListItem }) {
       href={`/receipts/${r.id}`}
       className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50 dark:hover:bg-zinc-900"
     >
-      <FileBadge contentType={r.contentType} />
+      <ReceiptThumb url={receiptFileUrl(r)} contentType={r.contentType} />
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium">{r.vendor ?? r.fileName}</p>
         <p className="truncate text-sm text-zinc-500">
@@ -100,21 +101,5 @@ function ReceiptRow({ receipt: r }: { receipt: ReceiptListItem }) {
         <span className="font-mono tabular-nums">{formatMoney(r.amountCents)}</span>
       )}
     </Link>
-  );
-}
-
-function FileBadge({ contentType }: { contentType: string }) {
-  const pdf = contentType === "application/pdf";
-  return (
-    <span
-      aria-hidden
-      className={`flex size-10 shrink-0 items-center justify-center rounded-lg text-xs font-semibold ${
-        pdf
-          ? "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200"
-          : "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200"
-      }`}
-    >
-      {pdf ? "PDF" : "IMG"}
-    </span>
   );
 }
