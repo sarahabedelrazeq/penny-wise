@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { checkDuplicates } from "@/app/(app)/import/actions";
 import {
   DELIMITERS,
   parseCsv,
@@ -14,6 +15,7 @@ import {
   mappingProblems,
   type ColumnMapping,
 } from "@/app/lib/import/mapping";
+import type { Duplicate } from "@/app/lib/import/duplicates";
 import { validateRecords, type PreviewRow } from "@/app/lib/import/validate";
 import type { DateOrder } from "@/app/lib/import/values";
 import { inputClass, primaryButton, secondaryButton } from "../ui";
@@ -52,6 +54,9 @@ export default function ImportWizard({
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
   const [preview, setPreview] = useState<PreviewRow[] | null>(null);
   const [excluded, setExcluded] = useState<Set<number>>(new Set());
+  const [duplicates, setDuplicates] = useState<Duplicate[] | null>(null);
+  const [duplicateError, setDuplicateError] = useState<string | null>(null);
+  const [checking, startChecking] = useTransition();
 
   function load(next: ImportSource, sep: Delimiter | "auto") {
     const result = parseCsv(next.text, sep === "auto" ? undefined : sep);
@@ -63,8 +68,33 @@ export default function ImportWizard({
   }
 
   function showPreview(m: ColumnMapping, rows: string[][]) {
-    setPreview(validateRecords(applyMapping(rows, m), m, categories, localToday()));
+    const next = validateRecords(applyMapping(rows, m), m, categories, localToday());
+    setPreview(next);
     setExcluded(new Set());
+    setDuplicates(null);
+    setDuplicateError(null);
+
+    // Ask the server which rows are already in the account.
+    const candidates = next.flatMap((r) => (r.row ? [r.row] : []));
+    startChecking(async () => {
+      const result = await checkDuplicates({
+        accountId,
+        rows: candidates.map(({ line, occurredOn, type, amountCents, description }) => ({
+          line,
+          occurredOn,
+          type,
+          amountCents,
+          description,
+        })),
+      });
+      if (!result.ok) {
+        setDuplicateError(result.message);
+        return;
+      }
+      setDuplicates(result.duplicates);
+      // Rows already in Penny Wise are left out unless the user ticks them.
+      setExcluded(new Set(result.duplicates.filter((d) => d.kind === "existing").map((d) => d.line)));
+    });
   }
 
   function reset() {
@@ -155,11 +185,22 @@ export default function ImportWizard({
       ))}
       {preview ? (
         <>
+          {checking && (
+            <p role="status" className="text-sm text-zinc-500">
+              Checking for duplicates…
+            </p>
+          )}
+          {duplicateError && (
+            <p role="alert" className="text-sm text-red-600">
+              Couldn’t check for duplicates: {duplicateError}
+            </p>
+          )}
           <PreviewStep
             rows={preview}
             excluded={excluded}
             onExcludedChange={setExcluded}
             categories={categories}
+            duplicates={duplicates ?? []}
           />
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" onClick={() => setPreview(null)} className={secondaryButton}>

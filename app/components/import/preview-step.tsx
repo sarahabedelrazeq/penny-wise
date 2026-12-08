@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import { formatMoney } from "@/app/lib/format";
+import type { Duplicate } from "@/app/lib/import/duplicates";
 import { missingCategories, type PreviewRow } from "@/app/lib/import/validate";
 
 type Category = { id: string; name: string };
-type Filter = "all" | "attention";
+type Filter = "all" | "attention" | "duplicates";
 
 /**
  * Step 3: every row as a transaction, with what's wrong with it.
@@ -16,11 +17,13 @@ export default function PreviewStep({
   excluded,
   onExcludedChange,
   categories,
+  duplicates,
 }: {
   rows: PreviewRow[];
   excluded: Set<number>;
   onExcludedChange: (next: Set<number>) => void;
   categories: Category[];
+  duplicates: Duplicate[];
 }) {
   const [filter, setFilter] = useState<Filter>("all");
   const categoryName = new Map(categories.map((c) => [c.id, c.name]));
@@ -28,8 +31,16 @@ export default function PreviewStep({
   const importable = rows.filter((r) => r.row);
   const withErrors = rows.length - importable.length;
   const selected = importable.filter((r) => !excluded.has(r.line)).length;
-  const needsAttention = (r: PreviewRow) => r.errors.length > 0 || r.warnings.length > 0;
-  const shown = filter === "all" ? rows : rows.filter(needsAttention);
+  const duplicateOf = new Map(duplicates.map((d) => [d.line, d]));
+  const alreadySaved = duplicates.filter((d) => d.kind === "existing").length;
+  const needsAttention = (r: PreviewRow) =>
+    r.errors.length > 0 || r.warnings.length > 0 || duplicateOf.has(r.line);
+  const shown =
+    filter === "all"
+      ? rows
+      : filter === "attention"
+        ? rows.filter(needsAttention)
+        : rows.filter((r) => duplicateOf.has(r.line));
   const allSelected = selected === importable.length && importable.length > 0;
   const missing = missingCategories(rows);
 
@@ -51,12 +62,14 @@ export default function PreviewStep({
               <span className="text-red-600">{withErrors} with errors (skipped)</span>
             </>
           )}
+          {alreadySaved > 0 && <> · {alreadySaved} already in Penny Wise</>}
         </p>
         <div role="tablist" className="flex gap-1 text-sm">
           {(
             [
               ["all", `All rows (${rows.length})`],
               ["attention", `Needs attention (${rows.filter(needsAttention).length})`],
+              ["duplicates", `Duplicates (${duplicates.length})`],
             ] as [Filter, string][]
           ).map(([value, label]) => (
             <button
@@ -155,6 +168,7 @@ export default function PreviewStep({
                         {e}
                       </p>
                     ))}
+                    <DuplicateNote duplicate={duplicateOf.get(r.line)} />
                     {r.warnings.map((w) => (
                       <p key={w} className="text-xs text-amber-700 dark:text-amber-400">
                         <span aria-hidden>! </span>
@@ -174,7 +188,7 @@ export default function PreviewStep({
             {shown.length === 0 && (
               <tr>
                 <td colSpan={6} className="px-3 py-8 text-center text-zinc-500">
-                  Nothing needs your attention.
+                  {filter === "duplicates" ? "No duplicates found." : "Nothing needs your attention."}
                 </td>
               </tr>
             )}
@@ -191,5 +205,19 @@ function Raw({ value }: { value: string }) {
     <span className="text-zinc-500">{value}</span>
   ) : (
     <span className="text-zinc-400 italic dark:text-zinc-600">empty</span>
+  );
+}
+
+function DuplicateNote({ duplicate }: { duplicate?: Duplicate }) {
+  if (!duplicate) return null;
+  return (
+    <p className="text-xs text-zinc-600 dark:text-zinc-400">
+      <span className="mr-1 rounded bg-zinc-200 px-1.5 py-0.5 font-medium text-zinc-800 dark:bg-zinc-700 dark:text-zinc-100">
+        {duplicate.kind === "existing" ? "Already imported" : "Possible duplicate"}
+      </span>
+      {duplicate.kind === "existing"
+        ? `Matches “${duplicate.existingDescription ?? "a transaction"}” on the same day. Left out; tick it to import anyway.`
+        : `Same date, amount and description as line ${duplicate.sameAsLine}.`}
+    </p>
   );
 }
