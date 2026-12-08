@@ -18,12 +18,16 @@ export default function PreviewStep({
   onExcludedChange,
   categories,
   duplicates,
+  createMissing,
+  onCreateMissingChange,
 }: {
   rows: PreviewRow[];
   excluded: Set<number>;
   onExcludedChange: (next: Set<number>) => void;
   categories: Category[];
   duplicates: Duplicate[];
+  createMissing: boolean;
+  onCreateMissingChange: (next: boolean) => void;
 }) {
   const [filter, setFilter] = useState<Filter>("all");
   const categoryName = new Map(categories.map((c) => [c.id, c.name]));
@@ -98,7 +102,18 @@ export default function PreviewStep({
           <p className="mt-1 text-zinc-700 dark:text-zinc-300">
             {missing.map((m) => `${m.name} (${m.type}, ${m.rows} ${m.rows === 1 ? "row" : "rows"})`).join(" · ")}
           </p>
-          <p className="mt-1 text-zinc-600 dark:text-zinc-400">These rows will be imported as Uncategorized.</p>
+          <label className="mt-2 flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={createMissing}
+              onChange={(e) => onCreateMissingChange(e.target.checked)}
+              className="size-4"
+            />
+            Create {missing.length === 1 ? "this category" : "these categories"} when importing
+          </label>
+          {!createMissing && (
+            <p className="mt-1 text-zinc-600 dark:text-zinc-400">These rows will be imported as Uncategorized.</p>
+          )}
         </div>
       )}
 
@@ -177,7 +192,20 @@ export default function PreviewStep({
                     ))}
                   </td>
                   <td className="px-3 py-2 align-top whitespace-nowrap">
-                    {t ? (t.categoryId ? categoryName.get(t.categoryId) : "Uncategorized") : "—"}
+                    {!t ? (
+                      "—"
+                    ) : t.categoryId ? (
+                      categoryName.get(t.categoryId)
+                    ) : createMissing && r.missingCategory ? (
+                      <>
+                        {r.missingCategory}{" "}
+                        <span className="rounded bg-amber-100 px-1 text-xs text-amber-900 dark:bg-amber-900/50 dark:text-amber-200">
+                          new
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-zinc-500">Uncategorized</span>
+                    )}
                   </td>
                   <td className="px-3 py-2 text-right align-top font-mono whitespace-nowrap tabular-nums">
                     {t ? `${t.type === "income" ? "+" : "−"}${formatMoney(t.amountCents)}` : <Raw value={r.raw.amount} />}

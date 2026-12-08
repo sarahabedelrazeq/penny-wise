@@ -25,6 +25,7 @@ import {
   transactions,
   type CategoryType,
 } from "@/db/schema";
+import { queryImportHistory } from "./import/save";
 import type { Filters, TransactionInput } from "./schemas";
 
 export const PAGE_SIZE = 20;
@@ -313,4 +314,13 @@ export async function deleteTransaction(id: string) {
   await db
     .delete(transactions)
     .where(and(eq(transactions.id, id), eq(transactions.userId, userId)));
+}
+
+// ---------------------------------------------------------------------------
+// Imports
+// ---------------------------------------------------------------------------
+
+export async function getImportHistory() {
+  const { userId } = await verifySession();
+  return queryImportHistory(db, userId);
 }

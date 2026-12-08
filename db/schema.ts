@@ -93,6 +93,40 @@ export const categories = pgTable(
   ],
 );
 
+export const importSource = pgEnum("import_source", ["csv", "paste", "manual"]);
+export const importStatus = pgEnum("import_status", ["completed", "failed", "undone"]);
+
+/**
+ * One row per import attempt (successful or not), for the import history.
+ * Transactions point back to their batch, so a whole import can be undone.
+ */
+export const importBatches = pgTable(
+  "import_batches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id").references(() => financialAccounts.id, {
+      onDelete: "set null",
+    }),
+    source: importSource("source").notNull(),
+    fileName: text("file_name"),
+    /** Rows the user chose to import. */
+    rowCount: integer("row_count").notNull(),
+    /** Transactions actually saved (0 when the import failed). */
+    importedCount: integer("imported_count").notNull().default(0),
+    status: importStatus("status").notNull(),
+    /** Why the import failed, in plain words. */
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    undoneAt: timestamp("undone_at", { withTimezone: true }),
+  },
+  (t) => [index("import_batches_user_created_idx").on(t.userId, t.createdAt.desc())],
+);
+
 export const transactionType = pgEnum("transaction_type", [
   "income",
   "expense",
@@ -126,6 +160,10 @@ export const transactions = pgTable(
     }),
     description: text("description"),
     note: text("note"),
+    /** Set when the transaction came from an import. */
+    importBatchId: uuid("import_batch_id").references(() => importBatches.id, {
+      onDelete: "set null",
+    }),
     occurredOn: date("occurred_on", { mode: "string" })
       .notNull()
       .default(sql`CURRENT_DATE`),
@@ -142,6 +180,7 @@ export const transactions = pgTable(
     index("transactions_account_idx").on(t.accountId),
     index("transactions_to_account_idx").on(t.toAccountId),
     index("transactions_category_idx").on(t.categoryId),
+    index("transactions_import_batch_idx").on(t.importBatchId),
     check("transactions_amount_positive", sql`${t.amountCents} > 0`),
     // Transfers need a different destination and no category;
     // income/expense must not have a destination.
@@ -162,3 +201,4 @@ export type Transaction = typeof transactions.$inferSelect;
 export type NewTransaction = typeof transactions.$inferInsert;
 export type TransactionType = (typeof transactionType.enumValues)[number];
 export type CategoryType = (typeof categoryType.enumValues)[number];
+export type ImportBatch = typeof importBatches.$inferSelect;
