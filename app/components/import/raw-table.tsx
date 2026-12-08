@@ -5,11 +5,17 @@ export default function RawTable({
   rows,
   maxRows = 8,
   headerRow,
+  skipped = 0,
+  columnLabels,
 }: {
   rows: string[][];
   maxRows?: number;
   /** Index of the row used as the header, highlighted. */
   headerRow?: number | null;
+  /** Leading rows that are skipped, shown dimmed. */
+  skipped?: number;
+  /** The field each column is mapped to, shown under the column number. */
+  columnLabels?: (string | null)[];
 }) {
   const width = rows[0]?.length ?? 0;
   const shown = rows.slice(0, maxRows);
@@ -23,13 +29,21 @@ export default function RawTable({
             {Array.from({ length: width }, (_, c) => (
               <th key={c} className="px-3 py-2 font-medium">
                 {c + 1}
+                {columnLabels?.[c] && (
+                  <span className="ml-1.5 rounded bg-zinc-900 px-1.5 py-0.5 text-xs text-white dark:bg-zinc-100 dark:text-zinc-900">
+                    {columnLabels[c]}
+                  </span>
+                )}
               </th>
             ))}
           </tr>
         </thead>
         <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
           {shown.map((r, i) => (
-            <tr key={i} className={i === headerRow ? "font-semibold" : ""}>
+            <tr
+              key={i}
+              className={i === headerRow ? "font-semibold" : i < skipped ? "text-zinc-400 line-through dark:text-zinc-600" : ""}
+            >
               <td className="px-3 py-1.5 text-zinc-500 tabular-nums">{i + 1}</td>
               {r.map((cell, c) => (
                 <td key={c} className="max-w-48 truncate px-3 py-1.5" title={cell}>

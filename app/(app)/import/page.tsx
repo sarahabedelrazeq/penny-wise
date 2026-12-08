@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import ImportWizard from "@/app/components/import/import-wizard";
+import { getAccounts } from "@/app/lib/dal";
 
 export const metadata: Metadata = { title: "Import · Penny Wise" };
 
@@ -13,7 +15,14 @@ export default function ImportPage() {
           spreadsheet. Nothing is saved until you confirm.
         </p>
       </div>
-      <ImportWizard />
+      <Suspense fallback={<p className="text-zinc-500">Loading…</p>}>
+        <Importer />
+      </Suspense>
     </main>
   );
+}
+
+async function Importer() {
+  const accounts = await getAccounts();
+  return <ImportWizard accounts={accounts} />;
 }
