@@ -8,14 +8,22 @@ import {
   type Delimiter,
   type ParsedCsv,
 } from "@/app/lib/import/csv";
-import { guessMapping, type ColumnMapping } from "@/app/lib/import/mapping";
+import {
+  applyMapping,
+  guessMapping,
+  mappingProblems,
+  type ColumnMapping,
+} from "@/app/lib/import/mapping";
+import { validateRecords, type PreviewRow } from "@/app/lib/import/validate";
 import type { DateOrder } from "@/app/lib/import/values";
-import { inputClass, secondaryButton } from "../ui";
+import { inputClass, primaryButton, secondaryButton } from "../ui";
 import MappingStep from "./mapping-step";
+import PreviewStep from "./preview-step";
 import SourceStep, { type ImportSource } from "./source-step";
 
 type Mode = "file" | "paste";
 type Account = { id: string; name: string };
+type Category = { id: string; name: string; type: "income" | "expense" };
 
 const MODES: { value: Mode; label: string }[] = [
   { value: "file", label: "CSV file" },
@@ -26,13 +34,24 @@ const MODES: { value: Mode; label: string }[] = [
 const preferredDateOrder = (): DateOrder =>
   typeof navigator !== "undefined" && navigator.language === "en-US" ? "mdy" : "dmy";
 
-export default function ImportWizard({ accounts }: { accounts: Account[] }) {
+/** Today in the user's time zone, as YYYY-MM-DD. */
+const localToday = () => new Date().toLocaleDateString("sv-SE");
+
+export default function ImportWizard({
+  accounts,
+  categories,
+}: {
+  accounts: Account[];
+  categories: Category[];
+}) {
   const [mode, setMode] = useState<Mode>("file");
   const [source, setSource] = useState<ImportSource | null>(null);
   const [delimiter, setDelimiter] = useState<Delimiter | "auto">("auto");
   const [parsed, setParsed] = useState<ParsedCsv | null>(null);
   const [mapping, setMapping] = useState<ColumnMapping | null>(null);
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
+  const [preview, setPreview] = useState<PreviewRow[] | null>(null);
+  const [excluded, setExcluded] = useState<Set<number>>(new Set());
 
   function load(next: ImportSource, sep: Delimiter | "auto") {
     const result = parseCsv(next.text, sep === "auto" ? undefined : sep);
@@ -40,6 +59,12 @@ export default function ImportWizard({ accounts }: { accounts: Account[] }) {
     setDelimiter(sep);
     setParsed(result);
     setMapping(guessMapping(result.rows, preferredDateOrder()));
+    setPreview(null);
+  }
+
+  function showPreview(m: ColumnMapping, rows: string[][]) {
+    setPreview(validateRecords(applyMapping(rows, m), m, categories, localToday()));
+    setExcluded(new Set());
   }
 
   function reset() {
@@ -47,6 +72,7 @@ export default function ImportWizard({ accounts }: { accounts: Account[] }) {
     setParsed(null);
     setMapping(null);
     setDelimiter("auto");
+    setPreview(null);
   }
 
   if (accounts.length === 0) {
@@ -127,14 +153,58 @@ export default function ImportWizard({ accounts }: { accounts: Account[] }) {
           {w}
         </p>
       ))}
-      <MappingStep
-        rows={parsed.rows}
-        mapping={mapping}
-        onChange={setMapping}
-        accounts={accounts}
-        accountId={accountId}
-        onAccountChange={setAccountId}
-      />
+      {preview ? (
+        <>
+          <PreviewStep
+            rows={preview}
+            excluded={excluded}
+            onExcludedChange={setExcluded}
+            categories={categories}
+          />
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" onClick={() => setPreview(null)} className={secondaryButton}>
+              Back to columns
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <MappingStep
+            rows={parsed.rows}
+            mapping={mapping}
+            onChange={setMapping}
+            accounts={accounts}
+            accountId={accountId}
+            onAccountChange={setAccountId}
+          />
+          <ContinueBar
+            problems={mappingProblems(mapping)}
+            onContinue={() => showPreview(mapping, parsed.rows)}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
+function ContinueBar({
+  problems,
+  onContinue,
+}: {
+  problems: string[];
+  onContinue: () => void;
+}) {
+  return (
+    <div className="sticky bottom-0 flex flex-wrap items-center gap-3 border-t border-zinc-200 bg-[var(--background)] py-3 dark:border-zinc-800">
+      <button
+        type="button"
+        disabled={problems.length > 0}
+        onClick={onContinue}
+        className={primaryButton}
+      >
+        Preview transactions
+      </button>
+      {problems.length > 0 && <p className="text-sm text-zinc-500">{problems.join(" ")}</p>}
     </div>
   );
 }

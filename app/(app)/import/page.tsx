@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import ImportWizard from "@/app/components/import/import-wizard";
-import { getAccounts } from "@/app/lib/dal";
+import { getAccounts, getCategories } from "@/app/lib/dal";
 
 export const metadata: Metadata = { title: "Import · Penny Wise" };
 
@@ -23,6 +23,6 @@ export default function ImportPage() {
 }
 
 async function Importer() {
-  const accounts = await getAccounts();
-  return <ImportWizard accounts={accounts} />;
+  const [accounts, categories] = await Promise.all([getAccounts(), getCategories()]);
+  return <ImportWizard accounts={accounts} categories={categories} />;
 }

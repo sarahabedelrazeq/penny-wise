@@ -133,23 +133,22 @@ export function parseDate(raw: string, order: DateOrder): string | null {
 }
 
 /**
- * Finds the date order that reads every sample. When both day-first and
- * month-first work (e.g. all days are ≤ 12), `ambiguous` is true and
- * `prefer` breaks the tie.
+ * Finds the date order that reads the most samples (a "Total" row or a bad
+ * date shouldn't decide it). When day-first and month-first read the same
+ * rows (e.g. all days are ≤ 12), `ambiguous` is true and `prefer` decides.
  */
 export function detectDateOrder(
   samples: string[],
   prefer: DateOrder = "dmy",
 ): { order: DateOrder; ambiguous: boolean } {
   const values = samples.map((v) => v.trim()).filter(Boolean);
-  const fits = (order: DateOrder) => values.every((v) => parseDate(v, order) !== null);
-  if (values.length && values.every((v) => /^\d{4}[\-./]/.test(v))) {
+  const count = (ok: (v: string) => boolean) => values.filter(ok).length;
+  if (values.length && count((v) => /^\d{4}[\-./]/.test(v)) >= values.length * 0.8) {
     return { order: "ymd", ambiguous: false };
   }
-  const dmy = fits("dmy");
-  const mdy = fits("mdy");
-  if (dmy && mdy) return { order: prefer === "mdy" ? "mdy" : "dmy", ambiguous: true };
-  if (dmy) return { order: "dmy", ambiguous: false };
-  if (mdy) return { order: "mdy", ambiguous: false };
-  return { order: prefer, ambiguous: false };
+  const dmy = count((v) => parseDate(v, "dmy") !== null);
+  const mdy = count((v) => parseDate(v, "mdy") !== null);
+  if (dmy === 0 && mdy === 0) return { order: prefer, ambiguous: false };
+  if (dmy === mdy) return { order: prefer === "mdy" ? "mdy" : "dmy", ambiguous: true };
+  return { order: dmy > mdy ? "dmy" : "mdy", ambiguous: false };
 }
