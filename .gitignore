@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# uploads saved locally in development (see app/lib/storage.ts)
+/.uploads/
