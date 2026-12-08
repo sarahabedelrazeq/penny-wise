@@ -8,6 +8,7 @@ const links = [
   { href: "/transactions", label: "Transactions" },
   { href: "/accounts", label: "Accounts" },
   { href: "/categories", label: "Categories" },
+  { href: "/import", label: "Import" },
 ];
 
 /** Plain links; used as the fallback while the current path is unknown. */
