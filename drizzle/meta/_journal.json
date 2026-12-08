@@ -15,6 +15,13 @@
       "when": 1796744346045,
       "tag": "0001_nifty_viper",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796745310035,
+      "tag": "0002_superb_ronan",
+      "breakpoints": true
     }
   ]
 }

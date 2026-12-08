@@ -57,6 +57,19 @@ export const CategorySchema = z.object({
   name: NameSchema,
 });
 
+/** What's printed on a bill or receipt. Every field is optional. */
+export const ReceiptDetailsSchema = z.object({
+  vendor: optionalText(80),
+  issuedOn: z
+    .union([z.literal(""), z.iso.date("Pick a valid date")])
+    .transform((v) => v || null),
+  amount: z
+    .union([z.literal(""), amount])
+    .transform((v) => (v === "" ? null : v)),
+});
+
+export type ReceiptDetails = z.infer<typeof ReceiptDetailsSchema>;
+
 /** Filters read from the URL on /transactions. Bad values are dropped. */
 export const FiltersSchema = z.object({
   q: z.string().trim().max(100).optional().catch(undefined),

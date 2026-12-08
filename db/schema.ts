@@ -195,6 +195,49 @@ export const transactions = pgTable(
   ],
 );
 
+/**
+ * A bill, invoice or receipt: one uploaded file (image or PDF) plus what it
+ * says. It can be linked to a transaction; a transaction can have several.
+ * The file itself is in object storage under `fileKey`.
+ */
+export const receipts = pgTable(
+  "receipts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // Deleting a transaction keeps its receipts, unlinked.
+    transactionId: uuid("transaction_id").references(() => transactions.id, {
+      onDelete: "set null",
+    }),
+    fileKey: text("file_key").notNull().unique(),
+    fileName: text("file_name").notNull(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    /** Who issued it (shop, company, utility…). */
+    vendor: text("vendor"),
+    /** The date on the bill. */
+    issuedOn: date("issued_on", { mode: "string" }),
+    /** The total on the bill, in cents. */
+    amountCents: integer("amount_cents"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    index("receipts_user_created_idx").on(t.userId, t.createdAt.desc()),
+    index("receipts_transaction_idx").on(t.transactionId),
+    check("receipts_amount_positive", sql`${t.amountCents} IS NULL OR ${t.amountCents} > 0`),
+  ],
+);
+
+export type Receipt = typeof receipts.$inferSelect;
+
 export type FinancialAccount = typeof financialAccounts.$inferSelect;
 export type Category = typeof categories.$inferSelect;
 export type Transaction = typeof transactions.$inferSelect;

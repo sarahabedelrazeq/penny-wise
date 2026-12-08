@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 const links = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/transactions", label: "Transactions" },
+  { href: "/receipts", label: "Receipts" },
   { href: "/accounts", label: "Accounts" },
   { href: "/categories", label: "Categories" },
   { href: "/import", label: "Import" },
@@ -14,7 +15,7 @@ const links = [
 /** Plain links; used as the fallback while the current path is unknown. */
 export function NavList({ pathname }: { pathname?: string }) {
   return (
-    <nav className="flex gap-1">
+    <nav className="flex flex-wrap gap-1">
       {links.map(({ href, label }) => {
         const active = pathname?.startsWith(href) ?? false;
         return (

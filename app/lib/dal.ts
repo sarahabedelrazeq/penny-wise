@@ -26,6 +26,8 @@ import {
   type CategoryType,
 } from "@/db/schema";
 import { queryImportHistory } from "./import/save";
+import { findReceipt, listReceipts, type ReceiptFilter } from "./receipts/service";
+import { getStorage } from "./storage";
 import type { Filters, TransactionInput } from "./schemas";
 
 export const PAGE_SIZE = 20;
@@ -323,4 +325,24 @@ export async function deleteTransaction(id: string) {
 export async function getImportHistory() {
   const { userId } = await verifySession();
   return queryImportHistory(db, userId);
+}
+
+// ---------------------------------------------------------------------------
+// Receipts
+// ---------------------------------------------------------------------------
+
+/** What the receipt functions need, for the signed-in user. */
+export async function receiptContext() {
+  const { userId } = await verifySession();
+  return { db, storage: getStorage(), userId };
+}
+
+export async function getReceipts(filter: ReceiptFilter = "all") {
+  const { userId } = await verifySession();
+  return listReceipts(db, userId, filter);
+}
+
+export async function getReceipt(id: string) {
+  const { userId } = await verifySession();
+  return findReceipt(db, userId, id);
 }
